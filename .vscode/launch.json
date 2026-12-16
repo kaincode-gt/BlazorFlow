@@ -1,0 +1,29 @@
+{
+    // Use IntelliSense to learn about possible attributes.
+    // Hover to view descriptions of existing attributes.
+    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "BlazorFlow.Demo (Run + Chrome)",
+            "type": "chrome",
+            "request": "launch",
+            "webRoot": "${workspaceFolder}/src/BlazorFlow.Demo/wwwroot",
+            "preLaunchTask": "start-demo",
+            "postDebugTask": "stop-demo",
+            "sourceMapPathOverrides": {
+                "/_content/BlazorFlow.Blazor/*": "${workspaceFolder}/src/BlazorFlow.Blazor/*"
+            }
+        },
+        {
+            "name": "BlazorFlow.Demo (Blazor WASM Debug)",
+            "type": "blazorwasm",
+            "request": "launch",
+            "hosted": false,
+            "cwd": "${workspaceFolder}/src/BlazorFlow.Demo",
+            "url": "http://localhost:5002",
+            "browser": "chrome",
+            "inspectUri": "{wsProtocol}://{url.hostname}:{url.port}/_framework/debug/ws-proxy?browser={browserInspectUri}"
+        }
+    ]
+}

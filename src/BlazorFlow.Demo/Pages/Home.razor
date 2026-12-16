@@ -1,0 +1,68 @@
+@page "/"
+
+<PageTitle>BlazorFlow — Fase 1 (Motor Canvas)</PageTitle>
+
+<div class="demo-canvas-wrapper @(_isDark ? "theme-dark" : "theme-light")">
+    <FlowCanvas @ref="_canvas"
+                Controller="_controller"
+                BackgroundVariant="_variant"
+                GridGap="24"
+                GridColor="@(_isDark ? "#475569" : "#94A3B8")"
+                ShowOrigin="true"
+                OnViewportChanged="HandleViewportChanged">
+
+        <div class="hud-panel hud-top-left">
+            <div class="brand-title">BlazorFlow</div>
+            <div class="brand-subtitle">Fase 1 · Motor Canvas 2D (Pan, Zoom Exponencial &amp; Retícula HiDPI)</div>
+            <div class="hint-text">Arrastra el fondo (o Espacio + Click) para pan · Rueda para zoom sobre el cursor</div>
+        </div>
+
+        <div class="hud-panel hud-bottom-left telemetry">
+            <span>X: <strong>@_viewport.X.ToString("0.0")</strong></span>
+            <span>Y: <strong>@_viewport.Y.ToString("0.0")</strong></span>
+            <span>Zoom: <strong>@($"{_viewport.Zoom * 100:0}%")</strong></span>
+        </div>
+
+        <div class="hud-panel hud-bottom-right controls">
+            <select class="hud-select" @bind="_variant" title="Tipo de retícula">
+                <option value="@BackgroundVariant.Dots">Dots</option>
+                <option value="@BackgroundVariant.Lines">Lines</option>
+                <option value="@BackgroundVariant.Cross">Cross</option>
+                <option value="@BackgroundVariant.None">None</option>
+            </select>
+
+            <button class="hud-btn" @onclick="ToggleTheme" title="Cambiar tema">
+                @(_isDark ? "☀ Light" : "🌙 Dark")
+            </button>
+
+            <span class="hud-divider"></span>
+
+            <button class="hud-btn" @onclick="() => _canvas?.ZoomOutAsync() ?? Task.CompletedTask" title="Alejar">−</button>
+            <button class="hud-btn" @onclick="() => _canvas?.ResetViewportAsync() ?? Task.CompletedTask" title="Centrar vista">Reset</button>
+            <button class="hud-btn" @onclick="() => _canvas?.ZoomInAsync() ?? Task.CompletedTask" title="Acercar">+</button>
+        </div>
+    </FlowCanvas>
+</div>
+
+@code {
+    private FlowCanvas? _canvas;
+    private readonly FlowController _controller = new();
+    private ViewportState _viewport = new(400, 300, 1.0);
+    private BackgroundVariant _variant = BackgroundVariant.Dots;
+    private bool _isDark = true;
+
+    protected override void OnInitialized()
+    {
+        _controller.SetViewport(_viewport);
+    }
+
+    private void HandleViewportChanged(ViewportState viewport)
+    {
+        _viewport = viewport;
+    }
+
+    private void ToggleTheme()
+    {
+        _isDark = !_isDark;
+    }
+}

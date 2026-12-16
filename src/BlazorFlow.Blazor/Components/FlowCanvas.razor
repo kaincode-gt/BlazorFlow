@@ -1,0 +1,176 @@
+@using BlazorFlow.Blazor.Interop
+@using BlazorFlow.Core.Graph
+@using BlazorFlow.Core.Models
+@using BlazorFlow.Core.Serialization
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<div class="bf-viewport @Class" style="@Style" @ref="_containerRef">
+    <canvas class="bf-canvas" @ref="_canvasRef"></canvas>
+
+    <div class="bf-nodes-layer" @ref="_nodesLayerRef">
+        @* Phase 2 will project FlowNodeWrapper components inside this GPU-transformed plane *@
+    </div>
+
+    @if (ChildContent is not null)
+    {
+        <div class="bf-hud-layer">
+            @ChildContent
+        </div>
+    }
+</div>
+
+@code {
+    private ElementReference _containerRef;
+    private ElementReference _canvasRef;
+    private ElementReference _nodesLayerRef;
+
+    private FlowJsInterop? _interop;
+    private FlowController? _effectiveController;
+    private FlowController? _subscribedController;
+    private BackgroundOptionsDto? _lastBackground;
+    private bool _engineReady;
+
+    [Parameter] public FlowController? Controller { get; set; }
+    [Parameter] public BackgroundVariant BackgroundVariant { get; set; } = BackgroundVariant.Dots;
+    [Parameter] public double GridGap { get; set; } = 24;
+    [Parameter] public string GridColor { get; set; } = "#94A3B8";
+    [Parameter] public bool ShowOrigin { get; set; } = true;
+    [Parameter] public double MinZoom { get; set; } = 0.1;
+    [Parameter] public double MaxZoom { get; set; } = 4.0;
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public string? Style { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public EventCallback<ViewportState> OnViewportChanged { get; set; }
+
+    public FlowController EffectiveController => _effectiveController ??= Controller ?? new FlowController();
+
+    protected override void OnParametersSet()
+    {
+        var target = Controller ?? _effectiveController ?? new FlowController();
+        _effectiveController = target;
+
+        if (!ReferenceEquals(_subscribedController, target))
+        {
+            if (_subscribedController is not null)
+            {
+                _subscribedController.GraphChanged -= HandleGraphChanged;
+            }
+
+            _subscribedController = target;
+            _subscribedController.GraphChanged += HandleGraphChanged;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _interop = new FlowJsInterop(JS);
+            _interop.ClientViewportChanged += HandleClientViewportChanged;
+
+            var bg = BuildBackgroundOptions();
+            _lastBackground = bg;
+
+            await _interop.InitializeAsync(
+                _containerRef,
+                _canvasRef,
+                _nodesLayerRef,
+                EffectiveController.Graph.Viewport,
+                bg,
+                MinZoom,
+                MaxZoom);
+
+            _engineReady = true;
+            await _interop.ApplyBatchAsync(EffectiveController.CreateSnapshotBatch());
+            return;
+        }
+
+        if (_engineReady && _interop is not null)
+        {
+            var bg = BuildBackgroundOptions();
+            if (bg != _lastBackground)
+            {
+                _lastBackground = bg;
+                await _interop.SetBackgroundAsync(bg);
+            }
+        }
+    }
+
+    public async Task ZoomInAsync(double factor = 1.2)
+    {
+        if (_interop is not null && _engineReady)
+        {
+            await _interop.ZoomByAsync(factor);
+        }
+    }
+
+    public async Task ZoomOutAsync(double factor = 1.2)
+    {
+        if (_interop is not null && _engineReady)
+        {
+            await _interop.ZoomByAsync(1.0 / factor);
+        }
+    }
+
+    public async Task ResetViewportAsync()
+    {
+        if (_interop is not null && _engineReady)
+        {
+            await _interop.ResetViewportAsync();
+        }
+    }
+
+    public async Task SetViewportAsync(ViewportState viewport)
+    {
+        EffectiveController.SetViewport(viewport);
+        if (_interop is not null && _engineReady)
+        {
+            await _interop.SetViewportAsync(viewport);
+        }
+    }
+
+    private BackgroundOptionsDto BuildBackgroundOptions()
+        => new(BackgroundVariant.ToString(), GridGap, GridColor, ShowOrigin);
+
+    private void HandleGraphChanged()
+    {
+        if (_interop is null || !_engineReady)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(async () =>
+        {
+            if (_interop is not null && _engineReady)
+            {
+                await _interop.ApplyBatchAsync(EffectiveController.CreateSnapshotBatch());
+            }
+        });
+    }
+
+    private void HandleClientViewportChanged(ViewportState viewport)
+    {
+        EffectiveController.SetViewport(viewport, fromClient: true);
+
+        if (OnViewportChanged.HasDelegate)
+        {
+            _ = InvokeAsync(() => OnViewportChanged.InvokeAsync(viewport));
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_subscribedController is not null)
+        {
+            _subscribedController.GraphChanged -= HandleGraphChanged;
+        }
+
+        if (_interop is not null)
+        {
+            _interop.ClientViewportChanged -= HandleClientViewportChanged;
+            await _interop.DisposeAsync();
+        }
+    }
+}

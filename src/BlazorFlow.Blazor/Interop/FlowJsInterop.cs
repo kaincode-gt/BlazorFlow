@@ -1,0 +1,160 @@
+using BlazorFlow.Core.Models;
+using BlazorFlow.Core.Serialization;
+using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
+
+namespace BlazorFlow.Blazor.Interop;
+
+public sealed class FlowJsInterop : IAsyncDisposable
+{
+    private const string ModulePath = "./_content/BlazorFlow.Blazor/blazorflow.engine.js";
+
+    private readonly Lazy<Task<IJSObjectReference>> _moduleTask;
+    private readonly string _engineId = Guid.NewGuid().ToString("N");
+    private DotNetObjectReference<FlowJsInterop>? _selfRef;
+    private bool _isInitialized;
+    private bool _isDisposed;
+
+    public event Action<ViewportState>? ClientViewportChanged;
+
+    public FlowJsInterop(IJSRuntime jsRuntime)
+    {
+        ArgumentNullException.ThrowIfNull(jsRuntime);
+        _moduleTask = new Lazy<Task<IJSObjectReference>>(
+            () => jsRuntime.InvokeAsync<IJSObjectReference>("import", ModulePath).AsTask());
+    }
+
+    public async ValueTask InitializeAsync(
+        ElementReference container,
+        ElementReference canvas,
+        ElementReference nodesLayer,
+        ViewportState viewport,
+        BackgroundOptionsDto background,
+        double minZoom = 0.1,
+        double maxZoom = 4.0)
+    {
+        if (_isDisposed)
+        {
+            return;
+        }
+
+        var module = await _moduleTask.Value;
+        _selfRef ??= DotNetObjectReference.Create(this);
+
+        var options = new
+        {
+            viewport = ViewportDto.FromState(viewport),
+            background,
+            minZoom,
+            maxZoom
+        };
+
+        await module.InvokeVoidAsync(
+            "createEngine",
+            _engineId,
+            container,
+            canvas,
+            nodesLayer,
+            _selfRef,
+            options);
+
+        _isInitialized = true;
+    }
+
+    public async ValueTask ApplyBatchAsync(GraphBatchDto batch)
+    {
+        if (!_isInitialized || _isDisposed)
+        {
+            return;
+        }
+
+        var module = await _moduleTask.Value;
+        await module.InvokeVoidAsync("applyBatch", _engineId, batch);
+    }
+
+    public async ValueTask SetViewportAsync(ViewportState viewport)
+    {
+        if (!_isInitialized || _isDisposed)
+        {
+            return;
+        }
+
+        var module = await _moduleTask.Value;
+        await module.InvokeVoidAsync("setViewport", _engineId, ViewportDto.FromState(viewport));
+    }
+
+    public async ValueTask SetBackgroundAsync(BackgroundOptionsDto background)
+    {
+        if (!_isInitialized || _isDisposed)
+        {
+            return;
+        }
+
+        var module = await _moduleTask.Value;
+        await module.InvokeVoidAsync("setBackground", _engineId, background);
+    }
+
+    public async ValueTask<ViewportState?> ZoomByAsync(double factor)
+    {
+        if (!_isInitialized || _isDisposed)
+        {
+            return null;
+        }
+
+        var module = await _moduleTask.Value;
+        var dto = await module.InvokeAsync<ViewportDto?>("zoomBy", _engineId, factor);
+        return dto?.ToState();
+    }
+
+    public async ValueTask<ViewportState?> ResetViewportAsync()
+    {
+        if (!_isInitialized || _isDisposed)
+        {
+            return null;
+        }
+
+        var module = await _moduleTask.Value;
+        var dto = await module.InvokeAsync<ViewportDto?>("resetViewport", _engineId);
+        return dto?.ToState();
+    }
+
+    [JSInvokable]
+    public void OnClientViewportChanged(ViewportDto viewport)
+    {
+        if (_isDisposed)
+        {
+            return;
+        }
+
+        ClientViewportChanged?.Invoke(viewport.ToState());
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_isDisposed)
+        {
+            return;
+        }
+
+        _isDisposed = true;
+
+        if (_moduleTask.IsValueCreated)
+        {
+            try
+            {
+                var module = await _moduleTask.Value;
+                if (_isInitialized)
+                {
+                    await module.InvokeVoidAsync("disposeEngine", _engineId);
+                }
+                await module.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // Ignore disconnect during Blazor Server circuit teardown.
+            }
+        }
+
+        _selfRef?.Dispose();
+    }
+}

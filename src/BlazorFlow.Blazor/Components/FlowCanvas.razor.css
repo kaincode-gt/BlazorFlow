@@ -1,0 +1,47 @@
+.bf-viewport {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    user-select: none;
+    touch-action: none;
+    background-color: var(--bf-bg, #0f172a);
+    cursor: grab;
+}
+
+.bf-viewport.bf-space-pan {
+    cursor: grab;
+}
+
+.bf-viewport.bf-panning {
+    cursor: grabbing;
+}
+
+.bf-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+}
+
+.bf-nodes-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    transform-origin: 0 0;
+    will-change: transform;
+}
+
+.bf-hud-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.bf-hud-layer > * {
+    pointer-events: auto;
+}

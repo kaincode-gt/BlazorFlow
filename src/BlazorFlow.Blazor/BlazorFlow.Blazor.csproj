@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <PackageId>BlazorFlow.Blazor</PackageId>
+    <Description>Native hybrid Canvas + DOM node-graph editor component library for Blazor (.NET 8+).</Description>
+    <DefaultItemExcludes>$(DefaultItemExcludes);node_modules/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <SupportedPlatform Include="browser" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="8.0.34" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BlazorFlow.Core\BlazorFlow.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <TypeScriptInputs Include="TypeScript/**/*.ts;package.json;tsconfig.json" />
+    <Content Remove="package.json;package-lock.json;tsconfig.json;TypeScript/**" />
+    <None Include="package.json;tsconfig.json;TypeScript/**" />
+  </ItemGroup>
+
+  <Target Name="EnsureNodeModules" BeforeTargets="BuildTypeScriptEngine" Condition="!Exists('node_modules')">
+    <Message Importance="high" Text="BlazorFlow: Installing Node dependencies for TypeScript engine..." />
+    <Exec Command="npm install" WorkingDirectory="$(MSBuildProjectDirectory)" />
+  </Target>
+
+  <Target Name="BuildTypeScriptEngine"
+          BeforeTargets="BeforeBuild;ResolveProjectStaticWebAssets;AssignTargetPaths"
+          Inputs="@(TypeScriptInputs)"
+          Outputs="$(MSBuildProjectDirectory)\wwwroot\blazorflow.engine.js">
+    <Message Importance="high" Text="BlazorFlow: Bundling TypeScript engine with esbuild..." />
+    <Exec Command="npm run build" WorkingDirectory="$(MSBuildProjectDirectory)" />
+    <ItemGroup>
+      <Content Remove="wwwroot\blazorflow.engine.js;wwwroot\blazorflow.engine.js.map" />
+      <Content Include="wwwroot\blazorflow.engine.js" />
+      <Content Include="wwwroot\blazorflow.engine.js.map" Condition="Exists('wwwroot\blazorflow.engine.js.map')" />
+    </ItemGroup>
+  </Target>
+
+</Project>

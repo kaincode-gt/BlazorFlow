@@ -1,0 +1,41 @@
+@using System.Globalization
+@using BlazorFlow.Core.Models
+
+<div class="bf-handle bf-handle-@AlignmentCss bf-handle-@TypeCss @(Inline ? "bf-handle-inline" : null) bf-nodrag @Class"
+     style="@ComputeStyle()"
+     data-bf-port-id="@Port.Id"
+     data-bf-node-id="@Port.NodeId"
+     data-bf-port-type="@Port.Type"
+     data-bf-port-align="@Port.Alignment"
+     data-bf-data-type="@Port.DataType"
+     title="@EffectiveTitle">
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PortModel Port { get; set; } = default!;
+    [Parameter] public double OffsetPercent { get; set; } = 50;
+    [Parameter] public bool Inline { get; set; }
+    [Parameter] public string? Title { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public string? Style { get; set; }
+
+    private string AlignmentCss => Port.Alignment.ToString().ToLowerInvariant();
+    private string TypeCss => Port.Type.ToString().ToLowerInvariant();
+
+    private string EffectiveTitle => Title ?? $"{Port.Label ?? Port.Type.ToString()} ({Port.DataType})";
+
+    private string? ComputeStyle()
+    {
+        if (Inline)
+        {
+            return Style;
+        }
+
+        var pct = OffsetPercent.ToString("0.##", CultureInfo.InvariantCulture);
+        var posStyle = Port.Alignment is PortAlignment.Left or PortAlignment.Right
+            ? $"top:{pct}%;"
+            : $"left:{pct}%;";
+
+        return string.IsNullOrWhiteSpace(Style) ? posStyle : $"{posStyle}{Style}";
+    }
+}

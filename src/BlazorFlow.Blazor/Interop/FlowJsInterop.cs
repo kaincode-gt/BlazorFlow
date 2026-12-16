@@ -18,7 +18,9 @@ public sealed class FlowJsInterop : IAsyncDisposable
     public event Action<ViewportState>? ClientViewportChanged;
     public event Action<IReadOnlyList<NodeMovedArgs>>? ClientNodesMoved;
     public event Action<IReadOnlyList<NodeResizedArgs>>? ClientNodesResized;
-    public event Action<IReadOnlyList<string>>? ClientSelectionChanged;
+    public event Action<SelectionChangedArgs>? ClientSelectionChanged;
+    public event Action<ConnectionArgs>? ClientEdgeConnected;
+    public event Action<DeleteSelectionArgs>? ClientDeleteSelection;
 
     public FlowJsInterop(IJSRuntime jsRuntime)
     {
@@ -34,6 +36,7 @@ public sealed class FlowJsInterop : IAsyncDisposable
         ViewportState viewport,
         BackgroundOptionsDto background,
         SnapOptionsDto snap,
+        ConnectionOptionsDto connection,
         double minZoom = 0.1,
         double maxZoom = 4.0)
     {
@@ -50,6 +53,7 @@ public sealed class FlowJsInterop : IAsyncDisposable
             viewport = ViewportDto.FromState(viewport),
             background,
             snap,
+            connection,
             minZoom,
             maxZoom
         };
@@ -110,6 +114,17 @@ public sealed class FlowJsInterop : IAsyncDisposable
         await module.InvokeVoidAsync("setSnap", _engineId, snap);
     }
 
+    public async ValueTask SetConnectionOptionsAsync(ConnectionOptionsDto connection)
+    {
+        if (!_isInitialized || _isDisposed)
+        {
+            return;
+        }
+
+        var module = await _moduleTask.Value;
+        await module.InvokeVoidAsync("setConnectionOptions", _engineId, connection);
+    }
+
     public async ValueTask<ViewportState?> ZoomByAsync(double factor)
     {
         if (!_isInitialized || _isDisposed)
@@ -156,10 +171,24 @@ public sealed class FlowJsInterop : IAsyncDisposable
     }
 
     [JSInvokable]
-    public void OnClientSelectionChanged(List<string> selectedIds)
+    public void OnClientSelectionChanged(SelectionChangedArgs selection)
     {
         if (_isDisposed) return;
-        ClientSelectionChanged?.Invoke(selectedIds);
+        ClientSelectionChanged?.Invoke(selection);
+    }
+
+    [JSInvokable]
+    public void OnClientEdgeConnected(ConnectionArgs args)
+    {
+        if (_isDisposed) return;
+        ClientEdgeConnected?.Invoke(args);
+    }
+
+    [JSInvokable]
+    public void OnClientDeleteSelection(DeleteSelectionArgs args)
+    {
+        if (_isDisposed) return;
+        ClientDeleteSelection?.Invoke(args);
     }
 
     public async ValueTask DisposeAsync()

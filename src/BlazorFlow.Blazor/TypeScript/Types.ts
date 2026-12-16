@@ -5,6 +5,9 @@ export interface Viewport {
 }
 
 export type BackgroundVariant = "Dots" | "Lines" | "Cross" | "None";
+export type PortType = "Input" | "Output";
+export type PortAlignment = "Left" | "Right" | "Top" | "Bottom";
+export type EdgeType = "Bezier" | "SmoothStep" | "Straight";
 
 export interface BackgroundOptions {
   variant: BackgroundVariant;
@@ -18,6 +21,20 @@ export interface SnapOptions {
   gridSize: number;
 }
 
+export interface ConnectionOptions {
+  preventCycles: boolean;
+  defaultEdgeType: EdgeType;
+}
+
+export interface PortSnapshot {
+  id: string;
+  nodeId: string;
+  type: PortType;
+  alignment: PortAlignment;
+  dataType: string;
+  maxConnections: number;
+}
+
 export interface NodeSnapshot {
   id: string;
   x: number;
@@ -25,6 +42,7 @@ export interface NodeSnapshot {
   width: number;
   height: number;
   isSelected: boolean;
+  ports: PortSnapshot[];
 }
 
 export interface EdgeSnapshot {
@@ -33,9 +51,10 @@ export interface EdgeSnapshot {
   sourcePortId: string;
   targetNodeId: string;
   targetPortId: string;
-  type: string;
+  type: EdgeType;
   animated: boolean;
   isSelected: boolean;
+  label?: string | null;
 }
 
 export interface GraphBatch {
@@ -49,6 +68,7 @@ export interface EngineOptions {
   viewport: Viewport;
   background: BackgroundOptions;
   snap: SnapOptions;
+  connection: ConnectionOptions;
   minZoom: number;
   maxZoom: number;
 }
@@ -63,6 +83,34 @@ export interface NodeResizedPayload {
   id: string;
   width: number;
   height: number;
+}
+
+export interface ConnectionPayload {
+  sourceNodeId: string;
+  sourcePortId: string;
+  targetNodeId: string;
+  targetPortId: string;
+}
+
+export interface SelectionPayload {
+  nodeIds: string[];
+  edgeIds: string[];
+}
+
+export interface DeleteSelectionPayload {
+  nodeIds: string[];
+  edgeIds: string[];
+}
+
+export interface PreviewWire {
+  srcX: number;
+  srcY: number;
+  tgtX: number;
+  tgtY: number;
+  srcAlign: PortAlignment;
+  tgtAlign: PortAlignment;
+  edgeType: EdgeType;
+  status: "neutral" | "valid" | "invalid";
 }
 
 export interface DotNetObjectRef {

@@ -17,6 +17,14 @@
     cursor: grabbing;
 }
 
+.bf-viewport.bf-connecting {
+    cursor: crosshair;
+}
+
+.bf-viewport.bf-edge-hover {
+    cursor: pointer;
+}
+
 .bf-canvas {
     position: absolute;
     inset: 0;
@@ -39,9 +47,10 @@
 .bf-hud-layer {
     position: absolute;
     inset: 0;
+    z-index: 50;
     pointer-events: none;
 }
 
-.bf-hud-layer > * {
+.bf-hud-layer ::deep > * {
     pointer-events: auto;
 }

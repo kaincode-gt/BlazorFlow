@@ -34,6 +34,7 @@
     private FlowController? _subscribedController;
     private BackgroundOptionsDto? _lastBackground;
     private SnapOptionsDto? _lastSnap;
+    private ConnectionOptionsDto? _lastConnectionOptions;
     private ViewportState? _lastSyncedViewport;
     private long _lastSyncedVersion = -1;
     private bool _pendingBatchSync;
@@ -47,6 +48,8 @@
     [Parameter] public bool ShowOrigin { get; set; } = true;
     [Parameter] public bool SnapToGrid { get; set; } = true;
     [Parameter] public double SnapGridSize { get; set; } = 16;
+    [Parameter] public bool PreventCycles { get; set; } = true;
+    [Parameter] public EdgeType DefaultEdgeType { get; set; } = EdgeType.Bezier;
     [Parameter] public double MinZoom { get; set; } = 0.1;
     [Parameter] public double MaxZoom { get; set; } = 4.0;
     [Parameter] public string? Class { get; set; }
@@ -56,6 +59,10 @@
     [Parameter] public EventCallback<IReadOnlyList<NodeMovedArgs>> OnNodesMoved { get; set; }
     [Parameter] public EventCallback<IReadOnlyList<NodeResizedArgs>> OnNodesResized { get; set; }
     [Parameter] public EventCallback<IReadOnlyList<string>> OnSelectionChanged { get; set; }
+    [Parameter] public EventCallback<SelectionChangedArgs> OnElementsSelectionChanged { get; set; }
+    [Parameter] public EventCallback<EdgeModel> OnEdgeConnected { get; set; }
+    [Parameter] public EventCallback<ConnectionRejectedArgs> OnConnectionRejected { get; set; }
+    [Parameter] public EventCallback<DeleteSelectionArgs> OnElementsDeleted { get; set; }
 
     public FlowController EffectiveController => _effectiveController ??= Controller ?? new FlowController();
 
@@ -64,15 +71,14 @@
         var target = Controller ?? _effectiveController ?? new FlowController();
         _effectiveController = target;
 
+        target.Validator.Options.PreventCycles = PreventCycles;
+        target.DefaultEdgeType = DefaultEdgeType;
+
         if (!ReferenceEquals(_subscribedController, target))
         {
-            if (_subscribedController is not null)
-            {
-                _subscribedController.GraphChanged -= HandleGraphChanged;
-            }
-
+            UnsubscribeController(_subscribedController);
             _subscribedController = target;
-            _subscribedController.GraphChanged += HandleGraphChanged;
+            SubscribeController(_subscribedController);
             _pendingBatchSync = true;
         }
     }
@@ -86,11 +92,15 @@
             _interop.ClientNodesMoved += HandleClientNodesMoved;
             _interop.ClientNodesResized += HandleClientNodesResized;
             _interop.ClientSelectionChanged += HandleClientSelectionChanged;
+            _interop.ClientEdgeConnected += HandleClientEdgeConnected;
+            _interop.ClientDeleteSelection += HandleClientDeleteSelection;
 
             var bg = BuildBackgroundOptions();
             var snap = BuildSnapOptions();
+            var conn = BuildConnectionOptions();
             _lastBackground = bg;
             _lastSnap = snap;
+            _lastConnectionOptions = conn;
 
             await _interop.InitializeAsync(
                 _containerRef,
@@ -99,6 +109,7 @@
                 EffectiveController.Graph.Viewport,
                 bg,
                 snap,
+                conn,
                 MinZoom,
                 MaxZoom);
 
@@ -127,6 +138,13 @@
         {
             _lastSnap = currentSnap;
             await _interop.SetSnapAsync(currentSnap);
+        }
+
+        var currentConn = BuildConnectionOptions();
+        if (currentConn != _lastConnectionOptions)
+        {
+            _lastConnectionOptions = currentConn;
+            await _interop.SetConnectionOptionsAsync(currentConn);
         }
 
         if (_pendingBatchSync || _lastSyncedVersion != EffectiveController.Graph.Version)
@@ -178,10 +196,54 @@
     private SnapOptionsDto BuildSnapOptions()
         => new(SnapToGrid, SnapGridSize);
 
+    private ConnectionOptionsDto BuildConnectionOptions()
+        => new(PreventCycles, DefaultEdgeType.ToString());
+
+    private void SubscribeController(FlowController controller)
+    {
+        controller.GraphChanged += HandleGraphChanged;
+        controller.EdgeConnected += HandleControllerEdgeConnected;
+        controller.ConnectionRejected += HandleControllerConnectionRejected;
+        controller.ElementsDeleted += HandleControllerElementsDeleted;
+    }
+
+    private void UnsubscribeController(FlowController? controller)
+    {
+        if (controller is null) return;
+        controller.GraphChanged -= HandleGraphChanged;
+        controller.EdgeConnected -= HandleControllerEdgeConnected;
+        controller.ConnectionRejected -= HandleControllerConnectionRejected;
+        controller.ElementsDeleted -= HandleControllerElementsDeleted;
+    }
+
     private void HandleGraphChanged()
     {
         _pendingBatchSync = true;
         _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void HandleControllerEdgeConnected(EdgeModel edge)
+    {
+        if (OnEdgeConnected.HasDelegate)
+        {
+            _ = InvokeAsync(() => OnEdgeConnected.InvokeAsync(edge));
+        }
+    }
+
+    private void HandleControllerConnectionRejected(ConnectionRejectedArgs args)
+    {
+        if (OnConnectionRejected.HasDelegate)
+        {
+            _ = InvokeAsync(() => OnConnectionRejected.InvokeAsync(args));
+        }
+    }
+
+    private void HandleControllerElementsDeleted(DeleteSelectionArgs args)
+    {
+        if (OnElementsDeleted.HasDelegate)
+        {
+            _ = InvokeAsync(() => OnElementsDeleted.InvokeAsync(args));
+        }
     }
 
     private void HandleClientViewportChanged(ViewportState viewport)
@@ -216,25 +278,36 @@
         }
     }
 
-    private void HandleClientSelectionChanged(IReadOnlyList<string> selectedIds)
+    private void HandleClientSelectionChanged(SelectionChangedArgs selection)
     {
-        EffectiveController.ApplyClientSelectionChanged(selectedIds);
+        EffectiveController.ApplyClientSelectionChanged(selection);
         _ = InvokeAsync(async () =>
         {
             StateHasChanged();
             if (OnSelectionChanged.HasDelegate)
             {
-                await OnSelectionChanged.InvokeAsync(selectedIds);
+                await OnSelectionChanged.InvokeAsync(selection.NodeIds);
+            }
+            if (OnElementsSelectionChanged.HasDelegate)
+            {
+                await OnElementsSelectionChanged.InvokeAsync(selection);
             }
         });
     }
 
+    private void HandleClientEdgeConnected(ConnectionArgs args)
+    {
+        EffectiveController.ApplyClientEdgeConnected(args);
+    }
+
+    private void HandleClientDeleteSelection(DeleteSelectionArgs args)
+    {
+        EffectiveController.ApplyClientDeleteSelection(args);
+    }
+
     public async ValueTask DisposeAsync()
     {
-        if (_subscribedController is not null)
-        {
-            _subscribedController.GraphChanged -= HandleGraphChanged;
-        }
+        UnsubscribeController(_subscribedController);
 
         if (_interop is not null)
         {
@@ -242,6 +315,8 @@
             _interop.ClientNodesMoved -= HandleClientNodesMoved;
             _interop.ClientNodesResized -= HandleClientNodesResized;
             _interop.ClientSelectionChanged -= HandleClientSelectionChanged;
+            _interop.ClientEdgeConnected -= HandleClientEdgeConnected;
+            _interop.ClientDeleteSelection -= HandleClientDeleteSelection;
             await _interop.DisposeAsync();
         }
     }

@@ -1,8 +1,10 @@
-import type { BackgroundOptions, Viewport } from "./Types";
+import { EdgeRenderer, type ResolvedEdge } from "./Renderers/EdgeRenderer";
+import type { BackgroundOptions, PreviewWire, Rect, Viewport } from "./Types";
 
 export class CanvasRenderer {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
+  private readonly edgeRenderer = new EdgeRenderer();
   private cssWidth = 0;
   private cssHeight = 0;
   private dpr = 1;
@@ -38,7 +40,15 @@ export class CanvasRenderer {
     return true;
   }
 
-  public render(viewport: Viewport, background: BackgroundOptions): void {
+  public render(
+    viewport: Viewport,
+    background: BackgroundOptions,
+    edges: readonly ResolvedEdge[],
+    hoveredEdgeId: string | null,
+    previewWire: PreviewWire | null,
+    marqueeRect: Rect | null,
+    dashOffset: number
+  ): void {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.cssWidth, this.cssHeight);
@@ -50,6 +60,33 @@ export class CanvasRenderer {
     if (background.showOrigin !== false) {
       this.drawOriginAxes(ctx, viewport, background.color);
     }
+
+    this.edgeRenderer.renderEdges(
+      ctx,
+      viewport,
+      this.cssWidth,
+      this.cssHeight,
+      edges,
+      hoveredEdgeId,
+      dashOffset
+    );
+
+    if (previewWire) {
+      this.edgeRenderer.renderPreviewWire(ctx, viewport, previewWire, dashOffset);
+    }
+
+    if (marqueeRect) {
+      this.edgeRenderer.renderMarquee(ctx, marqueeRect);
+    }
+  }
+
+  public hitTestEdge(
+    viewport: Viewport,
+    edges: readonly ResolvedEdge[],
+    worldX: number,
+    worldY: number
+  ): string | null {
+    return this.edgeRenderer.hitTestEdge(this.ctx, viewport, edges, worldX, worldY);
   }
 
   private drawGrid(
@@ -57,7 +94,6 @@ export class CanvasRenderer {
     viewport: Viewport,
     background: BackgroundOptions
   ): void {
-    // Double the world step when zoomed far out so grid elements stay legible and fast
     let worldGap = Math.max(4, background.gap);
     while (worldGap * viewport.zoom < 12) {
       worldGap *= 2;

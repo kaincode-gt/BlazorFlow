@@ -19,13 +19,26 @@ public sealed record SnapOptionsDto(
     bool Enabled,
     double GridSize);
 
+public sealed record ConnectionOptionsDto(
+    bool PreventCycles,
+    string DefaultEdgeType);
+
+public sealed record PortSnapshotDto(
+    string Id,
+    string NodeId,
+    string Type,
+    string Alignment,
+    string DataType,
+    int MaxConnections);
+
 public sealed record NodeSnapshotDto(
     string Id,
     double X,
     double Y,
     double Width,
     double Height,
-    bool IsSelected);
+    bool IsSelected,
+    IReadOnlyList<PortSnapshotDto> Ports);
 
 public sealed record EdgeSnapshotDto(
     string Id,
@@ -35,7 +48,8 @@ public sealed record EdgeSnapshotDto(
     string TargetPortId,
     string Type,
     bool Animated,
-    bool IsSelected);
+    bool IsSelected,
+    string? Label = null);
 
 public sealed record GraphBatchDto(
     long Version,
@@ -47,10 +61,28 @@ public sealed record NodeMovedArgs(string Id, double NewX, double NewY);
 
 public sealed record NodeResizedArgs(string Id, double Width, double Height);
 
+public sealed record ConnectionArgs(
+    string SourceNodeId,
+    string SourcePortId,
+    string TargetNodeId,
+    string TargetPortId);
+
+public sealed record ConnectionRejectedArgs(ConnectionArgs Connection, string Reason);
+
+public sealed record SelectionChangedArgs(
+    IReadOnlyList<string> NodeIds,
+    IReadOnlyList<string> EdgeIds);
+
+public sealed record DeleteSelectionArgs(
+    IReadOnlyList<string> NodeIds,
+    IReadOnlyList<string> EdgeIds);
+
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(ViewportDto))]
 [JsonSerializable(typeof(BackgroundOptionsDto))]
 [JsonSerializable(typeof(SnapOptionsDto))]
+[JsonSerializable(typeof(ConnectionOptionsDto))]
+[JsonSerializable(typeof(PortSnapshotDto))]
 [JsonSerializable(typeof(NodeSnapshotDto))]
 [JsonSerializable(typeof(EdgeSnapshotDto))]
 [JsonSerializable(typeof(GraphBatchDto))]
@@ -58,6 +90,9 @@ public sealed record NodeResizedArgs(string Id, double Width, double Height);
 [JsonSerializable(typeof(List<NodeMovedArgs>))]
 [JsonSerializable(typeof(NodeResizedArgs))]
 [JsonSerializable(typeof(List<NodeResizedArgs>))]
+[JsonSerializable(typeof(ConnectionArgs))]
+[JsonSerializable(typeof(SelectionChangedArgs))]
+[JsonSerializable(typeof(DeleteSelectionArgs))]
 [JsonSerializable(typeof(List<string>))]
 public partial class BlazorFlowJsonContext : JsonSerializerContext
 {

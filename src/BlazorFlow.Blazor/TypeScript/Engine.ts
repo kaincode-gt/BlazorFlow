@@ -1,15 +1,26 @@
 import { CanvasRenderer } from "./CanvasRenderer";
 import { CoordinateSystem } from "./CoordinateSystem";
 import { DomSync } from "./DomSync";
+import { buildResolvedEdge, type ResolvedEdge } from "./Renderers/EdgeRenderer";
 import { SpatialIndex } from "./SpatialIndex";
 import type {
   BackgroundOptions,
+  ConnectionOptions,
+  ConnectionPayload,
+  DeleteSelectionPayload,
   DotNetObjectRef,
+  EdgeSnapshot,
   EngineOptions,
   GraphBatch,
   NodeMovedPayload,
   NodeResizedPayload,
   NodeSnapshot,
+  Point,
+  PortAlignment,
+  PortSnapshot,
+  PreviewWire,
+  Rect,
+  SelectionPayload,
   SnapOptions,
   Viewport,
 } from "./Types";
@@ -30,6 +41,32 @@ interface DragSession {
   nodes: Map<string, DraggedNodeState>;
 }
 
+interface ConnectionCandidate {
+  node: NodeSnapshot;
+  port: PortSnapshot;
+  anchor: Point;
+  isValid: boolean;
+}
+
+interface ConnectionSession {
+  pointerId: number;
+  originNode: NodeSnapshot;
+  originPort: PortSnapshot;
+  originAnchor: Point;
+  candidates: ConnectionCandidate[];
+  snappedTarget: ConnectionCandidate | null;
+  hoveredInvalidTarget: ConnectionCandidate | null;
+  cursorWorld: Point;
+}
+
+interface MarqueeSession {
+  pointerId: number;
+  startLocalX: number;
+  startLocalY: number;
+  currentLocalX: number;
+  currentLocalY: number;
+}
+
 const INTERACTIVE_SELECTOR =
   ".bf-hud-layer, .bf-nodrag, input, textarea, select, button, a, label, [contenteditable='true']";
 
@@ -44,13 +81,24 @@ class FlowEngine {
   private readonly resizeObserver: ResizeObserver;
 
   private readonly nodes = new Map<string, NodeSnapshot>();
-  private readonly selectedIds = new Set<string>();
+  private readonly edges = new Map<string, EdgeSnapshot>();
+  private readonly selectedNodeIds = new Set<string>();
+  private readonly selectedEdgeIds = new Set<string>();
+
+  private resolvedEdges: ResolvedEdge[] = [];
+  private edgesDirty = true;
+  private hoveredEdgeId: string | null = null;
 
   private background: BackgroundOptions;
   private snap: SnapOptions;
+  private connectionOptions: ConnectionOptions;
+
   private rafId: number | null = null;
   private isDirty = true;
   private isDisposed = false;
+  private dashOffset = 0;
+  private lastAnimTime = 0;
+  private hasAnimatedEdges = false;
 
   // Panning state
   private isPanning = false;
@@ -63,8 +111,10 @@ class FlowEngine {
   private isSpacePressed = false;
   private wheelNotifyTimer: number | null = null;
 
-  // Node dragging state
+  // Active gesture sessions
   private dragSession: DragSession | null = null;
+  private connectionSession: ConnectionSession | null = null;
+  private marqueeSession: MarqueeSession | null = null;
 
   constructor(
     container: HTMLElement,
@@ -83,10 +133,11 @@ class FlowEngine {
     );
     this.background = { ...options.background };
     this.snap = { ...options.snap };
+    this.connectionOptions = { ...options.connection };
     this.renderer = new CanvasRenderer(canvas);
 
     this.domSync = nodesLayer
-      ? new DomSync(nodesLayer, this.handleNodesResized)
+      ? new DomSync(nodesLayer, this.handleNodesResized, () => this.coords.viewport.zoom)
       : null;
 
     this.resizeObserver = new ResizeObserver((entries) => {
@@ -123,7 +174,7 @@ class FlowEngine {
       this.domSync?.scanMountedNodes();
 
       const incomingIds = new Set<string>();
-      this.selectedIds.clear();
+      this.selectedNodeIds.clear();
 
       for (const incoming of batch.nodes) {
         incomingIds.add(incoming.id);
@@ -147,7 +198,7 @@ class FlowEngine {
         this.nodes.set(incoming.id, nextNode);
 
         if (nextNode.isSelected) {
-          this.selectedIds.add(incoming.id);
+          this.selectedNodeIds.add(incoming.id);
         }
 
         if (!isActivelyDragged) {
@@ -169,8 +220,33 @@ class FlowEngine {
           this.spatialIndex.remove(existingId);
         }
       }
+
+      this.edgesDirty = true;
     }
 
+    if (batch.edges) {
+      this.edges.clear();
+      this.selectedEdgeIds.clear();
+      this.hasAnimatedEdges = false;
+
+      for (const edge of batch.edges) {
+        this.edges.set(edge.id, { ...edge });
+        if (edge.isSelected) {
+          this.selectedEdgeIds.add(edge.id);
+        }
+        if (edge.animated) {
+          this.hasAnimatedEdges = true;
+        }
+      }
+
+      if (this.hoveredEdgeId && !this.edges.has(this.hoveredEdgeId)) {
+        this.hoveredEdgeId = null;
+      }
+
+      this.edgesDirty = true;
+    }
+
+    this.domSync?.measureAllPorts();
     this.requestRender();
   }
 
@@ -195,6 +271,11 @@ class FlowEngine {
   public setSnap(options: SnapOptions): void {
     if (this.isDisposed) return;
     this.snap = { ...options };
+  }
+
+  public setConnectionOptions(options: ConnectionOptions): void {
+    if (this.isDisposed) return;
+    this.connectionOptions = { ...options };
   }
 
   public zoomBy(factor: number): Viewport {
@@ -233,7 +314,9 @@ class FlowEngine {
     this.resizeObserver.disconnect();
     this.spatialIndex.clear();
     this.nodes.clear();
-    this.selectedIds.clear();
+    this.edges.clear();
+    this.selectedNodeIds.clear();
+    this.selectedEdgeIds.clear();
 
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
@@ -269,7 +352,18 @@ class FlowEngine {
   private readonly onPointerDown = (event: PointerEvent): void => {
     const target = event.target as HTMLElement | null;
 
-    // Ignore HUD overlay controls and interactive inputs inside nodes (RT-06)
+    // 1. Check port handle FIRST (even though handles carry .bf-nodrag)
+    const portEl = target?.closest<HTMLElement>("[data-bf-port-id]") ?? null;
+    if (event.button === 0 && portEl && !this.isSpacePressed) {
+      const portId = portEl.dataset.bfPortId;
+      const nodeId = portEl.dataset.bfNodeId ?? portEl.closest<HTMLElement>("[data-bf-node-id]")?.dataset.bfNodeId;
+      if (portId && nodeId) {
+        this.beginConnectionDrag(event, nodeId, portId);
+        return;
+      }
+    }
+
+    // 2. Ignore HUD overlay controls and interactive inputs inside nodes (RT-06)
     if (target?.closest(INTERACTIVE_SELECTOR)) {
       return;
     }
@@ -282,6 +376,7 @@ class FlowEngine {
       return;
     }
 
+    // 3. Node click / drag
     const nodeEl = target?.closest<HTMLElement>("[data-bf-node-id]") ?? null;
     if (event.button === 0 && nodeEl) {
       const nodeId = nodeEl.dataset.bfNodeId;
@@ -291,11 +386,271 @@ class FlowEngine {
       return;
     }
 
-    // Left-click drag on empty background pans the viewport
-    if (event.button === 0 && !event.shiftKey) {
+    // 4. Shift + Left Drag on empty canvas -> Marquee box selection
+    if (event.button === 0 && event.shiftKey) {
+      this.beginMarqueeSelection(event);
+      return;
+    }
+
+    // 5. Edge click hit-testing on canvas background
+    if (event.button === 0) {
+      this.ensureResolvedEdges();
+      const rect = this.container.getBoundingClientRect();
+      const world = this.coords.screenToWorld(event.clientX, event.clientY, rect);
+      const hitEdgeId = this.renderer.hitTestEdge(
+        this.coords.viewport,
+        this.resolvedEdges,
+        world.x,
+        world.y
+      );
+
+      if (hitEdgeId) {
+        this.handleEdgeClick(event, hitEdgeId);
+        return;
+      }
+
+      // 6. Left-click drag on empty background pans the viewport
       this.beginPan(event);
     }
   };
+
+  private beginConnectionDrag(event: PointerEvent, nodeId: string, portId: string): void {
+    const originNode = this.nodes.get(nodeId);
+    const originPort = originNode?.ports.find((p) => p.id === portId);
+    if (!originNode || !originPort) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    this.domSync?.measureAllPorts();
+    const originAnchor = this.getPortAnchor(originNode, originPort);
+    const rect = this.container.getBoundingClientRect();
+    const cursorWorld = this.coords.screenToWorld(event.clientX, event.clientY, rect);
+
+    // Precompute forbidden nodes ONCE on pointerdown for zero-latency DAG validation (RT-05)
+    const forbiddenNodes = this.connectionOptions.preventCycles
+      ? this.computeCycleForbiddenNodes(originNode.id, originPort.type)
+      : new Set<string>([originNode.id]);
+
+    const originConnCount = this.countPortConnections(originNode.id, originPort.id, originPort.type);
+    const originHasCapacity = originConnCount < originPort.maxConnections;
+
+    const candidates: ConnectionCandidate[] = [];
+    for (const node of this.nodes.values()) {
+      for (const port of node.ports) {
+        if (node.id === originNode.id && port.id === originPort.id) continue;
+
+        const isOppositeType = port.type !== originPort.type;
+        const isValid =
+          originHasCapacity &&
+          isOppositeType &&
+          node.id !== originNode.id &&
+          !forbiddenNodes.has(node.id) &&
+          this.areDataTypesCompatible(originPort.dataType, port.dataType) &&
+          this.countPortConnections(node.id, port.id, port.type) < port.maxConnections &&
+          !this.edgeAlreadyExists(originNode.id, originPort.id, originPort.type, node.id, port.id);
+
+        const anchor = this.getPortAnchor(node, port);
+        candidates.push({ node, port, anchor, isValid });
+
+        if (isValid) {
+          this.domSync?.setPortState(port.id, "valid");
+        }
+      }
+    }
+
+    this.domSync?.setPortState(originPort.id, "active");
+
+    this.connectionSession = {
+      pointerId: event.pointerId,
+      originNode,
+      originPort,
+      originAnchor,
+      candidates,
+      snappedTarget: null,
+      hoveredInvalidTarget: null,
+      cursorWorld,
+    };
+
+    this.container.setPointerCapture(event.pointerId);
+    this.container.classList.add("bf-connecting");
+    this.requestRender();
+  }
+
+  private updateConnectionDrag(event: PointerEvent): void {
+    const session = this.connectionSession;
+    if (!session) return;
+
+    const rect = this.container.getBoundingClientRect();
+    const cursorWorld = this.coords.screenToWorld(event.clientX, event.clientY, rect);
+    session.cursorWorld = cursorWorld;
+
+    const snapRadiusWorld = 26 / this.coords.viewport.zoom;
+    let bestValid: ConnectionCandidate | null = null;
+    let bestValidDist = snapRadiusWorld;
+    let bestInvalid: ConnectionCandidate | null = null;
+    let bestInvalidDist = 18 / this.coords.viewport.zoom;
+
+    for (const candidate of session.candidates) {
+      const dist = Math.hypot(
+        candidate.anchor.x - cursorWorld.x,
+        candidate.anchor.y - cursorWorld.y
+      );
+
+      if (candidate.isValid && dist < bestValidDist) {
+        bestValid = candidate;
+        bestValidDist = dist;
+      } else if (!candidate.isValid && candidate.port.type !== session.originPort.type && dist < bestInvalidDist) {
+        bestInvalid = candidate;
+        bestInvalidDist = dist;
+      }
+    }
+
+    if (session.snappedTarget && session.snappedTarget !== bestValid) {
+      this.domSync?.setPortState(session.snappedTarget.port.id, "valid");
+    }
+    if (session.hoveredInvalidTarget && session.hoveredInvalidTarget !== bestInvalid) {
+      this.domSync?.setPortState(session.hoveredInvalidTarget.port.id, "none");
+    }
+
+    session.snappedTarget = bestValid;
+    session.hoveredInvalidTarget = bestValid ? null : bestInvalid;
+
+    if (bestValid) {
+      this.domSync?.setPortState(bestValid.port.id, "snap");
+    } else if (session.hoveredInvalidTarget) {
+      this.domSync?.setPortState(session.hoveredInvalidTarget.port.id, "invalid");
+    }
+
+    this.requestRender();
+  }
+
+  private endConnectionDrag(event: PointerEvent): void {
+    const session = this.connectionSession;
+    if (!session) return;
+
+    this.connectionSession = null;
+    this.container.classList.remove("bf-connecting");
+    this.domSync?.clearAllPortStates();
+
+    if (this.container.hasPointerCapture(event.pointerId)) {
+      this.container.releasePointerCapture(event.pointerId);
+    }
+
+    const chosenTarget = session.snappedTarget ?? session.hoveredInvalidTarget;
+
+    if (chosenTarget && !this.isDisposed) {
+      // Normalize direction so Output is always Source and Input is always Target
+      const payload: ConnectionPayload =
+        session.originPort.type === "Output"
+          ? {
+              sourceNodeId: session.originNode.id,
+              sourcePortId: session.originPort.id,
+              targetNodeId: chosenTarget.node.id,
+              targetPortId: chosenTarget.port.id,
+            }
+          : {
+              sourceNodeId: chosenTarget.node.id,
+              sourcePortId: chosenTarget.port.id,
+              targetNodeId: session.originNode.id,
+              targetPortId: session.originPort.id,
+            };
+
+      void this.dotNetRef.invokeMethodAsync("OnClientEdgeConnected", payload);
+    }
+
+    this.requestRender();
+  }
+
+  private beginMarqueeSelection(event: PointerEvent): void {
+    event.preventDefault();
+    const rect = this.container.getBoundingClientRect();
+    const localX = event.clientX - rect.left;
+    const localY = event.clientY - rect.top;
+
+    this.marqueeSession = {
+      pointerId: event.pointerId,
+      startLocalX: localX,
+      startLocalY: localY,
+      currentLocalX: localX,
+      currentLocalY: localY,
+    };
+
+    this.container.setPointerCapture(event.pointerId);
+    this.requestRender();
+  }
+
+  private updateMarqueeSelection(event: PointerEvent): void {
+    const session = this.marqueeSession;
+    if (!session) return;
+
+    const rect = this.container.getBoundingClientRect();
+    session.currentLocalX = event.clientX - rect.left;
+    session.currentLocalY = event.clientY - rect.top;
+    this.requestRender();
+  }
+
+  private endMarqueeSelection(event: PointerEvent): void {
+    const session = this.marqueeSession;
+    if (!session) return;
+
+    this.marqueeSession = null;
+    if (this.container.hasPointerCapture(event.pointerId)) {
+      this.container.releasePointerCapture(event.pointerId);
+    }
+
+    const screenRect = this.getMarqueeScreenRect(session);
+    const zoom = this.coords.viewport.zoom;
+    const worldRect: Rect = {
+      minX: (screenRect.minX - this.coords.viewport.x) / zoom,
+      minY: (screenRect.minY - this.coords.viewport.y) / zoom,
+      maxX: (screenRect.maxX - this.coords.viewport.x) / zoom,
+      maxY: (screenRect.maxY - this.coords.viewport.y) / zoom,
+    };
+
+    const hitNodeIds = new Set(this.spatialIndex.queryRect(worldRect));
+
+    for (const prevId of Array.from(this.selectedNodeIds)) {
+      if (!hitNodeIds.has(prevId)) {
+        this.setNodeSelectionFlag(prevId, false);
+      }
+    }
+    for (const id of hitNodeIds) {
+      this.setNodeSelectionFlag(id, true);
+    }
+
+    // Select edges whose both endpoints are inside the marquee selection
+    for (const edge of this.edges.values()) {
+      const selectEdge =
+        hitNodeIds.has(edge.sourceNodeId) && hitNodeIds.has(edge.targetNodeId);
+      this.setEdgeSelectionFlag(edge.id, selectEdge);
+    }
+
+    this.notifySelectionChanged();
+    this.requestRender();
+  }
+
+  private handleEdgeClick(event: PointerEvent, edgeId: string): void {
+    event.preventDefault();
+    const isMulti = event.ctrlKey || event.metaKey || event.shiftKey;
+
+    if (isMulti) {
+      this.setEdgeSelectionFlag(edgeId, !this.selectedEdgeIds.has(edgeId));
+    } else {
+      for (const nodeId of Array.from(this.selectedNodeIds)) {
+        this.setNodeSelectionFlag(nodeId, false);
+      }
+      for (const prevEdgeId of Array.from(this.selectedEdgeIds)) {
+        if (prevEdgeId !== edgeId) {
+          this.setEdgeSelectionFlag(prevEdgeId, false);
+        }
+      }
+      this.setEdgeSelectionFlag(edgeId, true);
+    }
+
+    this.notifySelectionChanged();
+    this.requestRender();
+  }
 
   private beginPan(event: PointerEvent): void {
     event.preventDefault();
@@ -318,31 +673,30 @@ class FlowEngine {
     let selectionChanged = false;
 
     if (isMultiModifier) {
-      if (this.selectedIds.has(nodeId)) {
-        this.setSelectionFlag(nodeId, false);
-      } else {
-        this.setSelectionFlag(nodeId, true);
-      }
+      this.setNodeSelectionFlag(nodeId, !this.selectedNodeIds.has(nodeId));
       selectionChanged = true;
-    } else if (!this.selectedIds.has(nodeId)) {
-      for (const prevId of Array.from(this.selectedIds)) {
-        this.setSelectionFlag(prevId, false);
+    } else if (!this.selectedNodeIds.has(nodeId)) {
+      for (const prevId of Array.from(this.selectedNodeIds)) {
+        this.setNodeSelectionFlag(prevId, false);
       }
-      this.setSelectionFlag(nodeId, true);
+      for (const prevEdgeId of Array.from(this.selectedEdgeIds)) {
+        this.setEdgeSelectionFlag(prevEdgeId, false);
+      }
+      this.setNodeSelectionFlag(nodeId, true);
       selectionChanged = true;
     }
 
     if (selectionChanged) {
       this.notifySelectionChanged();
+      this.requestRender();
     }
 
-    // Only start dragging if the clicked node is part of the active selection
-    if (!this.selectedIds.has(nodeId)) {
+    if (!this.selectedNodeIds.has(nodeId)) {
       return;
     }
 
     const draggedNodes = new Map<string, DraggedNodeState>();
-    for (const id of this.selectedIds) {
+    for (const id of this.selectedNodeIds) {
       const node = this.nodes.get(id);
       if (!node) continue;
       draggedNodes.set(id, {
@@ -366,34 +720,76 @@ class FlowEngine {
   }
 
   private readonly onPointerMove = (event: PointerEvent): void => {
+    if (this.connectionSession && event.pointerId === this.connectionSession.pointerId) {
+      this.updateConnectionDrag(event);
+      return;
+    }
+
+    if (this.marqueeSession && event.pointerId === this.marqueeSession.pointerId) {
+      this.updateMarqueeSelection(event);
+      return;
+    }
+
     if (this.dragSession && event.pointerId === this.dragSession.pointerId) {
       this.updateNodeDrag(event);
       return;
     }
 
-    if (!this.isPanning || event.pointerId !== this.panPointerId) {
+    if (this.isPanning && event.pointerId === this.panPointerId) {
+      const dx = event.clientX - this.lastPointerX;
+      const dy = event.clientY - this.lastPointerY;
+      this.lastPointerX = event.clientX;
+      this.lastPointerY = event.clientY;
+
+      if (
+        !this.panMoved &&
+        (Math.abs(event.clientX - this.panStartClientX) > 3 ||
+          Math.abs(event.clientY - this.panStartClientY) > 3)
+      ) {
+        this.panMoved = true;
+      }
+
+      if (dx !== 0 || dy !== 0) {
+        this.coords.panBy(dx, dy);
+        this.syncNodesLayerTransform();
+        this.requestRender();
+      }
       return;
     }
 
-    const dx = event.clientX - this.lastPointerX;
-    const dy = event.clientY - this.lastPointerY;
-    this.lastPointerX = event.clientX;
-    this.lastPointerY = event.clientY;
+    // Idle hover hit-testing for edges
+    this.updateEdgeHover(event);
+  };
 
-    if (
-      !this.panMoved &&
-      (Math.abs(event.clientX - this.panStartClientX) > 3 ||
-        Math.abs(event.clientY - this.panStartClientY) > 3)
-    ) {
-      this.panMoved = true;
+  private updateEdgeHover(event: PointerEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("[data-bf-node-id], .bf-hud-layer")) {
+      if (this.hoveredEdgeId !== null) {
+        this.hoveredEdgeId = null;
+        this.container.classList.remove("bf-edge-hover");
+        this.requestRender();
+      }
+      return;
     }
 
-    if (dx !== 0 || dy !== 0) {
-      this.coords.panBy(dx, dy);
-      this.syncNodesLayerTransform();
+    if (this.edges.size === 0) return;
+
+    this.ensureResolvedEdges();
+    const rect = this.container.getBoundingClientRect();
+    const world = this.coords.screenToWorld(event.clientX, event.clientY, rect);
+    const hitId = this.renderer.hitTestEdge(
+      this.coords.viewport,
+      this.resolvedEdges,
+      world.x,
+      world.y
+    );
+
+    if (hitId !== this.hoveredEdgeId) {
+      this.hoveredEdgeId = hitId;
+      this.container.classList.toggle("bf-edge-hover", hitId !== null);
       this.requestRender();
     }
-  };
+  }
 
   private updateNodeDrag(event: PointerEvent): void {
     const session = this.dragSession;
@@ -417,6 +813,7 @@ class FlowEngine {
     const worldDy = screenDy / zoom;
     const snapEnabled = this.snap.enabled && this.snap.gridSize > 0;
     const gridSize = this.snap.gridSize;
+    let anyMoved = false;
 
     for (const item of session.nodes.values()) {
       const rawX = item.startX + worldDx;
@@ -435,6 +832,7 @@ class FlowEngine {
 
       item.currentX = nextX;
       item.currentY = nextY;
+      anyMoved = true;
 
       const node = this.nodes.get(item.id);
       if (node) {
@@ -446,10 +844,23 @@ class FlowEngine {
       this.domSync?.setNodePosition(item.id, nextX, nextY);
     }
 
-    this.requestRender();
+    if (anyMoved) {
+      this.edgesDirty = true;
+      this.requestRender();
+    }
   }
 
   private readonly onPointerUp = (event: PointerEvent): void => {
+    if (this.connectionSession && event.pointerId === this.connectionSession.pointerId) {
+      this.endConnectionDrag(event);
+      return;
+    }
+
+    if (this.marqueeSession && event.pointerId === this.marqueeSession.pointerId) {
+      this.endMarqueeSelection(event);
+      return;
+    }
+
     if (this.dragSession && event.pointerId === this.dragSession.pointerId) {
       this.endNodeDrag(event);
       return;
@@ -469,12 +880,18 @@ class FlowEngine {
 
     if (this.panMoved) {
       this.notifyViewportChanged();
-    } else if (this.selectedIds.size > 0 && event.button === 0) {
-      // Plain click on empty background clears node selection
-      for (const prevId of Array.from(this.selectedIds)) {
-        this.setSelectionFlag(prevId, false);
+    } else if (
+      (this.selectedNodeIds.size > 0 || this.selectedEdgeIds.size > 0) &&
+      event.button === 0
+    ) {
+      for (const prevId of Array.from(this.selectedNodeIds)) {
+        this.setNodeSelectionFlag(prevId, false);
+      }
+      for (const prevEdgeId of Array.from(this.selectedEdgeIds)) {
+        this.setEdgeSelectionFlag(prevEdgeId, false);
       }
       this.notifySelectionChanged();
+      this.requestRender();
     }
   };
 
@@ -522,13 +939,42 @@ class FlowEngine {
   };
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
-    if (event.code !== "Space") return;
     const active = document.activeElement as HTMLElement | null;
-    if (active?.matches("input, textarea, select, [contenteditable='true']")) {
+    const isTypingInControl = active?.matches("input, textarea, select, [contenteditable='true']") ?? false;
+
+    if (isTypingInControl) {
       return;
     }
-    this.isSpacePressed = true;
-    this.container.classList.add("bf-space-pan");
+
+    if (event.code === "Space") {
+      this.isSpacePressed = true;
+      this.container.classList.add("bf-space-pan");
+      return;
+    }
+
+    if (event.key === "Delete" || event.key === "Backspace") {
+      if (this.selectedNodeIds.size > 0 || this.selectedEdgeIds.size > 0) {
+        event.preventDefault();
+        const payload: DeleteSelectionPayload = {
+          nodeIds: Array.from(this.selectedNodeIds),
+          edgeIds: Array.from(this.selectedEdgeIds),
+        };
+        void this.dotNetRef.invokeMethodAsync("OnClientDeleteSelection", payload);
+      }
+      return;
+    }
+
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+      event.preventDefault();
+      for (const id of this.nodes.keys()) {
+        this.setNodeSelectionFlag(id, true);
+      }
+      for (const id of this.edges.keys()) {
+        this.setEdgeSelectionFlag(id, true);
+      }
+      this.notifySelectionChanged();
+      this.requestRender();
+    }
   };
 
   private readonly onKeyUp = (event: KeyboardEvent): void => {
@@ -558,17 +1004,195 @@ class FlowEngine {
       }
     }
 
+    this.edgesDirty = true;
     if (changed.length > 0) {
       void this.dotNetRef.invokeMethodAsync("OnClientNodesResized", changed);
       this.requestRender();
     }
   };
 
-  private setSelectionFlag(nodeId: string, selected: boolean): void {
+  private computeCycleForbiddenNodes(originNodeId: string, originPortType: "Input" | "Output"): Set<string> {
+    // If dragging from Output -> Target, any ancestor of originNodeId would create a cycle.
+    // If dragging from Input -> Source, any descendant of originNodeId would create a cycle.
+    const adjacency = new Map<string, string[]>();
+
+    for (const edge of this.edges.values()) {
+      const from = originPortType === "Output" ? edge.targetNodeId : edge.sourceNodeId;
+      const to = originPortType === "Output" ? edge.sourceNodeId : edge.targetNodeId;
+      let list = adjacency.get(from);
+      if (!list) {
+        list = [];
+        adjacency.set(from, list);
+      }
+      list.push(to);
+    }
+
+    const forbidden = new Set<string>([originNodeId]);
+    const queue: string[] = [originNodeId];
+
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      const neighbors = adjacency.get(current);
+      if (!neighbors) continue;
+      for (const next of neighbors) {
+        if (!forbidden.has(next)) {
+          forbidden.add(next);
+          queue.push(next);
+        }
+      }
+    }
+
+    return forbidden;
+  }
+
+  private areDataTypesCompatible(a: string, b: string): boolean {
+    const la = a.toLowerCase();
+    const lb = b.toLowerCase();
+    return la === "any" || lb === "any" || la === "*" || lb === "*" || la === lb;
+  }
+
+  private countPortConnections(nodeId: string, portId: string, type: "Input" | "Output"): number {
+    let count = 0;
+    for (const edge of this.edges.values()) {
+      if (type === "Output" && edge.sourceNodeId === nodeId && edge.sourcePortId === portId) {
+        count++;
+      } else if (type === "Input" && edge.targetNodeId === nodeId && edge.targetPortId === portId) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private edgeAlreadyExists(
+    originNodeId: string,
+    originPortId: string,
+    originPortType: "Input" | "Output",
+    otherNodeId: string,
+    otherPortId: string
+  ): boolean {
+    const srcNode = originPortType === "Output" ? originNodeId : otherNodeId;
+    const srcPort = originPortType === "Output" ? originPortId : otherPortId;
+    const tgtNode = originPortType === "Output" ? otherNodeId : originNodeId;
+    const tgtPort = originPortType === "Output" ? otherPortId : originPortId;
+
+    for (const edge of this.edges.values()) {
+      if (
+        edge.sourceNodeId === srcNode &&
+        edge.sourcePortId === srcPort &&
+        edge.targetNodeId === tgtNode &&
+        edge.targetPortId === tgtPort
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private getPortAnchor(node: NodeSnapshot, port: PortSnapshot): Point {
+    if (this.domSync) {
+      return this.domSync.getPortWorldAnchor(node, port.id, port.alignment);
+    }
+    return { x: node.x + node.width * 0.5, y: node.y + node.height * 0.5 };
+  }
+
+  private ensureResolvedEdges(): void {
+    if (!this.edgesDirty) return;
+    this.edgesDirty = false;
+
+    const list: ResolvedEdge[] = [];
+    for (const edge of this.edges.values()) {
+      const srcNode = this.nodes.get(edge.sourceNodeId);
+      const tgtNode = this.nodes.get(edge.targetNodeId);
+      if (!srcNode || !tgtNode) continue;
+
+      const srcPort = srcNode.ports.find((p) => p.id === edge.sourcePortId);
+      const tgtPort = tgtNode.ports.find((p) => p.id === edge.targetPortId);
+      const srcAlign: PortAlignment = srcPort?.alignment ?? "Right";
+      const tgtAlign: PortAlignment = tgtPort?.alignment ?? "Left";
+
+      const srcAnchor = srcPort
+        ? this.getPortAnchor(srcNode, srcPort)
+        : this.domSync?.getPortWorldAnchor(srcNode, edge.sourcePortId, srcAlign) ?? {
+            x: srcNode.x + srcNode.width,
+            y: srcNode.y + srcNode.height * 0.5,
+          };
+
+      const tgtAnchor = tgtPort
+        ? this.getPortAnchor(tgtNode, tgtPort)
+        : this.domSync?.getPortWorldAnchor(tgtNode, edge.targetPortId, tgtAlign) ?? {
+            x: tgtNode.x,
+            y: tgtNode.y + tgtNode.height * 0.5,
+          };
+
+      list.push(
+        buildResolvedEdge(
+          edge,
+          srcAnchor.x,
+          srcAnchor.y,
+          tgtAnchor.x,
+          tgtAnchor.y,
+          srcAlign,
+          tgtAlign
+        )
+      );
+    }
+
+    this.resolvedEdges = list;
+  }
+
+  private buildPreviewWire(): PreviewWire | null {
+    const session = this.connectionSession;
+    if (!session) return null;
+
+    const targetCandidate = session.snappedTarget ?? session.hoveredInvalidTarget;
+    const endPoint = targetCandidate ? targetCandidate.anchor : session.cursorWorld;
+    const inferredOpposite = oppositeAlignment(session.originPort.alignment);
+
+    const status: PreviewWire["status"] = session.snappedTarget
+      ? "valid"
+      : session.hoveredInvalidTarget
+      ? "invalid"
+      : "neutral";
+
+    if (session.originPort.type === "Output") {
+      return {
+        srcX: session.originAnchor.x,
+        srcY: session.originAnchor.y,
+        tgtX: endPoint.x,
+        tgtY: endPoint.y,
+        srcAlign: session.originPort.alignment,
+        tgtAlign: targetCandidate ? targetCandidate.port.alignment : inferredOpposite,
+        edgeType: this.connectionOptions.defaultEdgeType,
+        status,
+      };
+    }
+
+    return {
+      srcX: endPoint.x,
+      srcY: endPoint.y,
+      tgtX: session.originAnchor.x,
+      tgtY: session.originAnchor.y,
+      srcAlign: targetCandidate ? targetCandidate.port.alignment : inferredOpposite,
+      tgtAlign: session.originPort.alignment,
+      edgeType: this.connectionOptions.defaultEdgeType,
+      status,
+    };
+  }
+
+  private getMarqueeScreenRect(session: MarqueeSession): Rect {
+    return {
+      minX: Math.min(session.startLocalX, session.currentLocalX),
+      minY: Math.min(session.startLocalY, session.currentLocalY),
+      maxX: Math.max(session.startLocalX, session.currentLocalX),
+      maxY: Math.max(session.startLocalY, session.currentLocalY),
+    };
+  }
+
+  private setNodeSelectionFlag(nodeId: string, selected: boolean): void {
     if (selected) {
-      this.selectedIds.add(nodeId);
+      this.selectedNodeIds.add(nodeId);
     } else {
-      this.selectedIds.delete(nodeId);
+      this.selectedNodeIds.delete(nodeId);
     }
 
     const node = this.nodes.get(nodeId);
@@ -577,6 +1201,19 @@ class FlowEngine {
     }
 
     this.domSync?.setNodeSelected(nodeId, selected);
+  }
+
+  private setEdgeSelectionFlag(edgeId: string, selected: boolean): void {
+    if (selected) {
+      this.selectedEdgeIds.add(edgeId);
+    } else {
+      this.selectedEdgeIds.delete(edgeId);
+    }
+
+    const edge = this.edges.get(edgeId);
+    if (edge) {
+      edge.isSelected = selected;
+    }
   }
 
   private syncNodesLayerTransform(): void {
@@ -590,16 +1227,47 @@ class FlowEngine {
     if (this.rafId !== null || this.isDisposed) {
       return;
     }
+    this.lastAnimTime = performance.now();
     this.rafId = requestAnimationFrame(this.renderFrame);
   }
 
-  private readonly renderFrame = (): void => {
+  private readonly renderFrame = (now: number): void => {
     this.rafId = null;
-    if (this.isDisposed || !this.isDirty) {
-      return;
+    if (this.isDisposed) return;
+
+    const needsContinuousAnimation =
+      this.hasAnimatedEdges || this.connectionSession !== null;
+
+    if (needsContinuousAnimation) {
+      const dt = Math.min((now - this.lastAnimTime) / 1000, 0.05);
+      this.lastAnimTime = now;
+      this.dashOffset = (this.dashOffset + dt * 34) % 1000;
+      this.isDirty = true;
     }
-    this.isDirty = false;
-    this.renderer.render(this.coords.viewport, this.background);
+
+    if (this.isDirty) {
+      this.isDirty = false;
+      this.ensureResolvedEdges();
+
+      const previewWire = this.buildPreviewWire();
+      const marqueeRect = this.marqueeSession
+        ? this.getMarqueeScreenRect(this.marqueeSession)
+        : null;
+
+      this.renderer.render(
+        this.coords.viewport,
+        this.background,
+        this.resolvedEdges,
+        this.hoveredEdgeId,
+        previewWire,
+        marqueeRect,
+        this.dashOffset
+      );
+    }
+
+    if (needsContinuousAnimation && !this.isDisposed) {
+      this.rafId = requestAnimationFrame(this.renderFrame);
+    }
   };
 
   private scheduleWheelViewportNotify(): void {
@@ -624,10 +1292,24 @@ class FlowEngine {
 
   private notifySelectionChanged(): void {
     if (this.isDisposed) return;
-    void this.dotNetRef.invokeMethodAsync(
-      "OnClientSelectionChanged",
-      Array.from(this.selectedIds)
-    );
+    const payload: SelectionPayload = {
+      nodeIds: Array.from(this.selectedNodeIds),
+      edgeIds: Array.from(this.selectedEdgeIds),
+    };
+    void this.dotNetRef.invokeMethodAsync("OnClientSelectionChanged", payload);
+  }
+}
+
+function oppositeAlignment(align: PortAlignment): PortAlignment {
+  switch (align) {
+    case "Left":
+      return "Right";
+    case "Right":
+      return "Left";
+    case "Top":
+      return "Bottom";
+    case "Bottom":
+      return "Top";
   }
 }
 
@@ -660,6 +1342,10 @@ export function setBackground(engineId: string, options: BackgroundOptions): voi
 
 export function setSnap(engineId: string, options: SnapOptions): void {
   engines.get(engineId)?.setSnap(options);
+}
+
+export function setConnectionOptions(engineId: string, options: ConnectionOptions): void {
+  engines.get(engineId)?.setConnectionOptions(options);
 }
 
 export function zoomBy(engineId: string, factor: number): Viewport | null {

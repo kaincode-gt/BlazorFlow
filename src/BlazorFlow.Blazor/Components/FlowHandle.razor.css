@@ -1,0 +1,78 @@
+.bf-handle {
+    position: absolute;
+    width: 13px;
+    height: 13px;
+    border-radius: 9999px;
+    background: var(--bf-handle-bg, #334155);
+    border: 2px solid var(--bf-handle-border, #94a3b8);
+    box-sizing: border-box;
+    cursor: crosshair;
+    z-index: 5;
+    transition: transform 110ms ease, background-color 110ms ease, border-color 110ms ease, box-shadow 110ms ease;
+}
+
+.bf-handle-inline {
+    position: relative;
+    display: inline-block;
+    flex-shrink: 0;
+}
+
+.bf-handle-left:not(.bf-handle-inline) {
+    left: -7px;
+    transform: translateY(-50%);
+}
+
+.bf-handle-right:not(.bf-handle-inline) {
+    right: -7px;
+    transform: translateY(-50%);
+}
+
+.bf-handle-top:not(.bf-handle-inline) {
+    top: -7px;
+    transform: translateX(-50%);
+}
+
+.bf-handle-bottom:not(.bf-handle-inline) {
+    bottom: -7px;
+    transform: translateX(-50%);
+}
+
+.bf-handle-output {
+    background: var(--bf-handle-output-bg, #0284c7);
+    border-color: var(--bf-handle-output-border, #7dd3fc);
+}
+
+.bf-handle-input {
+    background: var(--bf-handle-input-bg, #1e293b);
+    border-color: var(--bf-handle-input-border, #94a3b8);
+}
+
+.bf-handle:hover {
+    border-color: #38bdf8;
+    background: #38bdf8;
+    box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.25);
+}
+
+.bf-handle.bf-port-active {
+    background: #38bdf8;
+    border-color: #e0f2fe;
+    box-shadow: 0 0 0 5px rgba(56, 189, 248, 0.35);
+}
+
+.bf-handle.bf-port-valid {
+    background: #059669;
+    border-color: #6ee7b7;
+    box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.3);
+}
+
+.bf-handle.bf-port-snap {
+    background: #10b981;
+    border-color: #ecfdf5;
+    box-shadow: 0 0 0 7px rgba(16, 185, 129, 0.45);
+}
+
+.bf-handle.bf-port-invalid {
+    background: #e11d48;
+    border-color: #fda4af;
+    box-shadow: 0 0 0 5px rgba(244, 63, 94, 0.38);
+}

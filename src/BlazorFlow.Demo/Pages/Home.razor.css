@@ -5,7 +5,6 @@
 }
 
 .theme-dark {
-    --bf-bg: #0f172a;
     --hud-bg: rgba(15, 23, 42, 0.88);
     --hud-border: rgba(148, 163, 184, 0.25);
     --hud-text: #f1f5f9;
@@ -20,7 +19,6 @@
 }
 
 .theme-light {
-    --bf-bg: #f8fafc;
     --hud-bg: rgba(255, 255, 255, 0.92);
     --hud-border: rgba(148, 163, 184, 0.4);
     --hud-text: #0f172a;
@@ -34,7 +32,46 @@
     --input-border: #cbd5e1;
 }
 
-/* Custom Razor node cards */
+/* Compact node for high-density stress tests */
+.compact-node {
+    position: relative;
+    width: 156px;
+    height: 44px;
+    padding: 0 12px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border-radius: 9px;
+    background: var(--node-bg);
+    border: 1.5px solid var(--node-border);
+    color: var(--hud-text);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+}
+
+.compact-node.selected {
+    border-color: #38bdf8;
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35);
+}
+
+.compact-badge {
+    font-size: 0.64rem;
+    font-weight: 700;
+    padding: 2px 5px;
+    border-radius: 4px;
+    background: #6366f1;
+    color: #fff;
+}
+
+.compact-title {
+    font-size: 0.76rem;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Rich Razor node cards */
 .agent-node {
     position: relative;
     width: 268px;
@@ -186,7 +223,41 @@
 .hud-top-left {
     top: 16px;
     left: 16px;
-    padding: 12px 16px;
+    padding: 10px 14px;
+}
+
+.brand-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.scenario-pills {
+    display: flex;
+    gap: 4px;
+    padding: 3px;
+    border-radius: 8px;
+    background: rgba(148, 163, 184, 0.12);
+}
+
+.pill-btn {
+    border: none;
+    background: transparent;
+    color: var(--hud-muted);
+    font-size: 0.74rem;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.pill-btn:hover {
+    color: var(--hud-text);
+}
+
+.pill-btn.active {
+    background: #2563eb;
+    color: #fff;
 }
 
 .hud-top-right {
@@ -196,13 +267,12 @@
 }
 
 .hud-toast {
-    bottom: 64px;
+    bottom: 20px;
     left: 50%;
     transform: translateX(-50%);
     padding: 8px 16px;
     font-size: 0.8rem;
     font-weight: 500;
-    pointer-events: none;
 }
 
 .toast-ok {
@@ -216,46 +286,21 @@
 }
 
 .brand-title {
-    font-size: 1rem;
+    font-size: 0.98rem;
     font-weight: 700;
     letter-spacing: -0.01em;
 }
 
 .brand-subtitle {
-    font-size: 0.78rem;
+    font-size: 0.74rem;
     color: var(--hud-muted);
-    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
 }
 
 .hint-text {
-    font-size: 0.72rem;
+    font-size: 0.7rem;
     color: var(--hud-muted);
     margin-top: 6px;
-}
-
-.hud-bottom-left {
-    bottom: 16px;
-    left: 16px;
-    padding: 8px 14px;
-}
-
-.telemetry {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    font-size: 0.78rem;
-    font-variant-numeric: tabular-nums;
-    color: var(--hud-muted);
-}
-
-.telemetry strong {
-    color: var(--hud-text);
-}
-
-.hud-bottom-right {
-    bottom: 16px;
-    right: 16px;
-    padding: 6px;
 }
 
 .controls {
@@ -270,8 +315,8 @@
     color: var(--hud-text);
     border: 1px solid var(--hud-border);
     border-radius: 6px;
-    padding: 5px 10px;
-    font-size: 0.8rem;
+    padding: 5px 9px;
+    font-size: 0.78rem;
     cursor: pointer;
 }
 
@@ -304,11 +349,4 @@
 
 .hud-btn-danger:hover {
     background: rgba(225, 29, 72, 0.3);
-}
-
-.hud-divider {
-    width: 1px;
-    height: 16px;
-    background: var(--hud-border);
-    margin: 0 2px;
 }

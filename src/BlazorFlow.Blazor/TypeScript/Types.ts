@@ -26,6 +26,13 @@ export interface ConnectionOptions {
   defaultEdgeType: EdgeType;
 }
 
+export interface MinimapOptions {
+  nodeColor: string;
+  selectedNodeColor: string;
+  maskColor: string;
+  viewportStrokeColor: string;
+}
+
 export interface PortSnapshot {
   id: string;
   nodeId: string;

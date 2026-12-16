@@ -2,8 +2,7 @@
     position: absolute;
     top: 0;
     left: 0;
-    transform: translate3d(var(--bf-x, 0px), var(--bf-y, 0px), 0);
-    will-change: transform;
+    transform: translate(var(--bf-x, 0px), var(--bf-y, 0px));
     pointer-events: auto;
     cursor: grab;
     z-index: 1;
@@ -17,6 +16,7 @@
 .bf-node.bf-node-dragging {
     cursor: grabbing;
     z-index: 20;
+    will-change: transform;
 }
 
 .bf-node-default {

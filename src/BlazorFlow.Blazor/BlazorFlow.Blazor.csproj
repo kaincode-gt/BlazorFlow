@@ -4,6 +4,8 @@
     <TargetFramework>net8.0</TargetFramework>
     <PackageId>BlazorFlow.Blazor</PackageId>
     <Description>Native hybrid Canvas + DOM node-graph editor component library for Blazor (.NET 8+).</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IsPackable>true</IsPackable>
     <DefaultItemExcludes>$(DefaultItemExcludes);node_modules/**</DefaultItemExcludes>
   </PropertyGroup>
 
@@ -23,6 +25,7 @@
     <TypeScriptInputs Include="TypeScript/**/*.ts;package.json;tsconfig.json" />
     <Content Remove="package.json;package-lock.json;tsconfig.json;TypeScript/**" />
     <None Include="package.json;tsconfig.json;TypeScript/**" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
   <Target Name="EnsureNodeModules" BeforeTargets="BuildTypeScriptEngine" Condition="!Exists('node_modules')">

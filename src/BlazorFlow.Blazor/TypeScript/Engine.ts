@@ -2,6 +2,7 @@ import { CanvasRenderer } from "./CanvasRenderer";
 import { CoordinateSystem } from "./CoordinateSystem";
 import { DomSync } from "./DomSync";
 import { buildResolvedEdge, type ResolvedEdge } from "./Renderers/EdgeRenderer";
+import { MinimapRenderer } from "./Renderers/MinimapRenderer";
 import { SpatialIndex } from "./SpatialIndex";
 import type {
   BackgroundOptions,
@@ -12,6 +13,7 @@ import type {
   EdgeSnapshot,
   EngineOptions,
   GraphBatch,
+  MinimapOptions,
   NodeMovedPayload,
   NodeResizedPayload,
   NodeSnapshot,
@@ -79,6 +81,9 @@ class FlowEngine {
   private readonly spatialIndex = new SpatialIndex(256);
   private readonly domSync: DomSync | null;
   private readonly resizeObserver: ResizeObserver;
+  private minimap: MinimapRenderer | null = null;
+  private containerWidth = 1;
+  private containerHeight = 1;
 
   private readonly nodes = new Map<string, NodeSnapshot>();
   private readonly edges = new Map<string, EdgeSnapshot>();
@@ -144,6 +149,8 @@ class FlowEngine {
       const entry = entries[0];
       if (!entry) return;
       const { width, height } = entry.contentRect;
+      this.containerWidth = Math.max(1, width);
+      this.containerHeight = Math.max(1, height);
       if (this.renderer.resize(width, height)) {
         this.requestRender();
       }
@@ -151,6 +158,8 @@ class FlowEngine {
     this.resizeObserver.observe(this.container);
 
     const rect = this.container.getBoundingClientRect();
+    this.containerWidth = Math.max(1, rect.width);
+    this.containerHeight = Math.max(1, rect.height);
     this.renderer.resize(rect.width, rect.height);
 
     this.attachEvents();
@@ -305,11 +314,80 @@ class FlowEngine {
     return { ...this.coords.viewport };
   }
 
+  public fitView(padding = 48): Viewport {
+    if (this.nodes.size === 0) {
+      return this.resetViewport();
+    }
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    for (const node of this.nodes.values()) {
+      if (node.x < minX) minX = node.x;
+      if (node.y < minY) minY = node.y;
+      if (node.x + node.width > maxX) maxX = node.x + node.width;
+      if (node.y + node.height > maxY) maxY = node.y + node.height;
+    }
+
+    const rect = this.container.getBoundingClientRect();
+    const availW = Math.max(1, rect.width - padding * 2);
+    const availH = Math.max(1, rect.height - padding * 2);
+    const boundsW = Math.max(1, maxX - minX);
+    const boundsH = Math.max(1, maxY - minY);
+
+    const fitZoom = this.coords.clampZoom(
+      Math.min(availW / boundsW, availH / boundsH, 1.35)
+    );
+    const centerWorldX = (minX + maxX) * 0.5;
+    const centerWorldY = (minY + maxY) * 0.5;
+
+    this.coords.viewport = {
+      x: Math.round((rect.width * 0.5 - centerWorldX * fitZoom) * 100) / 100,
+      y: Math.round((rect.height * 0.5 - centerWorldY * fitZoom) * 100) / 100,
+      zoom: Math.round(fitZoom * 1000) / 1000,
+    };
+
+    this.syncNodesLayerTransform();
+    this.requestRender();
+    this.notifyViewportChanged();
+    return { ...this.coords.viewport };
+  }
+
+  public attachMinimap(canvas: HTMLCanvasElement, options: MinimapOptions): void {
+    this.detachMinimap();
+    this.minimap = new MinimapRenderer(canvas, options, (worldX, worldY, isFinal) => {
+      const zoom = this.coords.viewport.zoom;
+      this.coords.viewport.x = this.containerWidth * 0.5 - worldX * zoom;
+      this.coords.viewport.y = this.containerHeight * 0.5 - worldY * zoom;
+      this.syncNodesLayerTransform();
+      this.requestRender();
+      if (isFinal) {
+        this.notifyViewportChanged();
+      }
+    });
+    this.requestRender();
+  }
+
+  public updateMinimapOptions(options: MinimapOptions): void {
+    this.minimap?.setOptions(options);
+    this.requestRender();
+  }
+
+  public detachMinimap(): void {
+    if (this.minimap) {
+      this.minimap.dispose();
+      this.minimap = null;
+    }
+  }
+
   public dispose(): void {
     if (this.isDisposed) return;
     this.isDisposed = true;
 
     this.detachEvents();
+    this.detachMinimap();
     this.domSync?.dispose();
     this.resizeObserver.disconnect();
     this.spatialIndex.clear();
@@ -351,6 +429,16 @@ class FlowEngine {
 
   private readonly onPointerDown = (event: PointerEvent): void => {
     const target = event.target as HTMLElement | null;
+
+    // If clicking outside any editable input, explicitly blur the currently focused input
+    // so keyboard shortcuts (Ctrl+Z, Ctrl+Y, Delete, Space) work immediately even when
+    // preventDefault() is called for pan/drag/connect gestures.
+    if (!target?.closest("input, textarea, select, [contenteditable='true']")) {
+      const active = document.activeElement as HTMLElement | null;
+      if (active?.matches("input, textarea, select, [contenteditable='true']")) {
+        active.blur();
+      }
+    }
 
     // 1. Check port handle FIRST (even though handles carry .bf-nodrag)
     const portEl = target?.closest<HTMLElement>("[data-bf-port-id]") ?? null;
@@ -943,6 +1031,9 @@ class FlowEngine {
     const isTypingInControl = active?.matches("input, textarea, select, [contenteditable='true']") ?? false;
 
     if (isTypingInControl) {
+      if (event.key === "Escape") {
+        active?.blur();
+      }
       return;
     }
 
@@ -974,6 +1065,22 @@ class FlowEngine {
       }
       this.notifySelectionChanged();
       this.requestRender();
+      return;
+    }
+
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+      event.preventDefault();
+      if (event.shiftKey) {
+        void this.dotNetRef.invokeMethodAsync("OnClientRedo");
+      } else {
+        void this.dotNetRef.invokeMethodAsync("OnClientUndo");
+      }
+      return;
+    }
+
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") {
+      event.preventDefault();
+      void this.dotNetRef.invokeMethodAsync("OnClientRedo");
     }
   };
 
@@ -1219,7 +1326,9 @@ class FlowEngine {
   private syncNodesLayerTransform(): void {
     if (!this.nodesLayer) return;
     const { x, y, zoom } = this.coords.viewport;
-    this.nodesLayer.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${zoom})`;
+    // Use 2D translate() + scale() without permanent will-change: transform so Chromium
+    // re-rasterizes vector text and borders sharply at any zoom level instead of scaling a stale bitmap.
+    this.nodesLayer.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
   }
 
   private requestRender(): void {
@@ -1262,6 +1371,13 @@ class FlowEngine {
         previewWire,
         marqueeRect,
         this.dashOffset
+      );
+
+      this.minimap?.render(
+        this.nodes.values(),
+        this.coords.viewport,
+        this.containerWidth,
+        this.containerHeight
       );
     }
 
@@ -1354,6 +1470,26 @@ export function zoomBy(engineId: string, factor: number): Viewport | null {
 
 export function resetViewport(engineId: string): Viewport | null {
   return engines.get(engineId)?.resetViewport() ?? null;
+}
+
+export function fitView(engineId: string, padding = 48): Viewport | null {
+  return engines.get(engineId)?.fitView(padding) ?? null;
+}
+
+export function attachMinimap(
+  engineId: string,
+  canvas: HTMLCanvasElement,
+  options: MinimapOptions
+): void {
+  engines.get(engineId)?.attachMinimap(canvas, options);
+}
+
+export function updateMinimapOptions(engineId: string, options: MinimapOptions): void {
+  engines.get(engineId)?.updateMinimapOptions(options);
+}
+
+export function detachMinimap(engineId: string): void {
+  engines.get(engineId)?.detachMinimap();
 }
 
 export function disposeEngine(engineId: string): void {

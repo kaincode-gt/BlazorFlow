@@ -1,0 +1,50 @@
+.bf-controls {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px;
+    background: var(--bf-surface, rgba(15, 23, 42, 0.88));
+    border: 1px solid var(--bf-border, rgba(148, 163, 184, 0.25));
+    border-radius: 10px;
+    backdrop-filter: blur(10px);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+    color: var(--bf-text, #f1f5f9);
+}
+
+.bf-pos-top-left { top: 16px; left: 16px; }
+.bf-pos-top-right { top: 16px; right: 16px; }
+.bf-pos-bottom-left { bottom: 16px; left: 16px; }
+.bf-pos-bottom-right { bottom: 16px; right: 16px; }
+
+.bf-ctrl-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--bf-text, #f1f5f9);
+    cursor: pointer;
+    transition: background-color 110ms ease, border-color 110ms ease, opacity 110ms ease;
+}
+
+.bf-ctrl-btn:hover:not(:disabled) {
+    background: var(--bf-surface-hover, rgba(51, 65, 85, 0.92));
+    border-color: var(--bf-border, rgba(148, 163, 184, 0.25));
+}
+
+.bf-ctrl-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+.bf-ctrl-sep {
+    width: 1px;
+    height: 18px;
+    background: var(--bf-border, rgba(148, 163, 184, 0.25));
+    margin: 0 2px;
+}

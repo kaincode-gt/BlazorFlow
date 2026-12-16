@@ -1,0 +1,29 @@
+@using BlazorFlow.Core.Models
+@using BlazorFlow.Core.Serialization
+@implements IDisposable
+
+@code {
+    [CascadingParameter] private FlowCanvas? Canvas { get; set; }
+
+    [Parameter] public BackgroundVariant Variant { get; set; } = BackgroundVariant.Dots;
+    [Parameter] public double Gap { get; set; } = 24;
+    [Parameter] public string? Color { get; set; }
+    [Parameter] public bool ShowOrigin { get; set; } = true;
+
+    protected override void OnParametersSet()
+    {
+        if (Canvas is null) return;
+
+        var defaultColor = Canvas.Theme == FlowTheme.Light ? "#94A3B8" : "#475569";
+        Canvas.SetBackgroundOverride(new BackgroundOptionsDto(
+            Variant.ToString(),
+            Gap,
+            Color ?? defaultColor,
+            ShowOrigin));
+    }
+
+    public void Dispose()
+    {
+        Canvas?.SetBackgroundOverride(null);
+    }
+}

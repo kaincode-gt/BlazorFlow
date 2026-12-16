@@ -6,7 +6,7 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 
-<div class="bf-viewport @Class" style="@Style" @ref="_containerRef">
+<div class="bf-viewport @ThemeClass @Class" style="@Style" @ref="_containerRef">
     <canvas class="bf-canvas" @ref="_canvasRef"></canvas>
 
     <div class="bf-nodes-layer" @ref="_nodesLayerRef">
@@ -18,9 +18,11 @@
 
     @if (ChildContent is not null)
     {
-        <div class="bf-hud-layer">
-            @ChildContent
-        </div>
+        <CascadingValue Value="this" IsFixed="true">
+            <div class="bf-hud-layer">
+                @ChildContent
+            </div>
+        </CascadingValue>
     }
 </div>
 
@@ -32,19 +34,23 @@
     private FlowJsInterop? _interop;
     private FlowController? _effectiveController;
     private FlowController? _subscribedController;
+    private BackgroundOptionsDto? _backgroundOverride;
     private BackgroundOptionsDto? _lastBackground;
     private SnapOptionsDto? _lastSnap;
     private ConnectionOptionsDto? _lastConnectionOptions;
     private ViewportState? _lastSyncedViewport;
+    private ElementReference? _pendingMinimapCanvas;
+    private MinimapOptionsDto? _pendingMinimapOptions;
     private long _lastSyncedVersion = -1;
     private bool _pendingBatchSync;
     private bool _engineReady;
 
     [Parameter] public FlowController? Controller { get; set; }
     [Parameter] public RenderFragment<NodeModel>? NodeTemplate { get; set; }
+    [Parameter] public FlowTheme Theme { get; set; } = FlowTheme.Dark;
     [Parameter] public BackgroundVariant BackgroundVariant { get; set; } = BackgroundVariant.Dots;
     [Parameter] public double GridGap { get; set; } = 24;
-    [Parameter] public string GridColor { get; set; } = "#94A3B8";
+    [Parameter] public string? GridColor { get; set; }
     [Parameter] public bool ShowOrigin { get; set; } = true;
     [Parameter] public bool SnapToGrid { get; set; } = true;
     [Parameter] public double SnapGridSize { get; set; } = 16;
@@ -65,6 +71,54 @@
     [Parameter] public EventCallback<DeleteSelectionArgs> OnElementsDeleted { get; set; }
 
     public FlowController EffectiveController => _effectiveController ??= Controller ?? new FlowController();
+
+    private string ThemeClass => Theme == FlowTheme.Light ? "bf-theme-light" : "bf-theme-dark";
+
+    internal void SetBackgroundOverride(BackgroundOptionsDto? options)
+    {
+        _backgroundOverride = options;
+        if (_engineReady && _interop is not null)
+        {
+            var nextBg = BuildBackgroundOptions();
+            if (nextBg != _lastBackground)
+            {
+                _lastBackground = nextBg;
+                _ = InvokeAsync(() => _interop.SetBackgroundAsync(nextBg).AsTask());
+            }
+        }
+    }
+
+    internal async ValueTask AttachMinimapAsync(ElementReference canvasRef, MinimapOptionsDto options)
+    {
+        _pendingMinimapCanvas = canvasRef;
+        _pendingMinimapOptions = options;
+
+        if (_engineReady && _interop is not null)
+        {
+            await _interop.AttachMinimapAsync(canvasRef, options);
+        }
+    }
+
+    internal async ValueTask UpdateMinimapOptionsAsync(MinimapOptionsDto options)
+    {
+        _pendingMinimapOptions = options;
+
+        if (_engineReady && _interop is not null)
+        {
+            await _interop.UpdateMinimapOptionsAsync(options);
+        }
+    }
+
+    internal async ValueTask DetachMinimapAsync()
+    {
+        _pendingMinimapCanvas = null;
+        _pendingMinimapOptions = null;
+
+        if (_engineReady && _interop is not null)
+        {
+            await _interop.DetachMinimapAsync();
+        }
+    }
 
     protected override void OnParametersSet()
     {
@@ -94,6 +148,8 @@
             _interop.ClientSelectionChanged += HandleClientSelectionChanged;
             _interop.ClientEdgeConnected += HandleClientEdgeConnected;
             _interop.ClientDeleteSelection += HandleClientDeleteSelection;
+            _interop.ClientUndo += HandleClientUndo;
+            _interop.ClientRedo += HandleClientRedo;
 
             var bg = BuildBackgroundOptions();
             var snap = BuildSnapOptions();
@@ -118,6 +174,12 @@
             _lastSyncedVersion = EffectiveController.Graph.Version;
             _lastSyncedViewport = EffectiveController.Graph.Viewport;
             await _interop.ApplyBatchAsync(EffectiveController.CreateSnapshotBatch(includeViewport: true));
+
+            if (_pendingMinimapCanvas.HasValue && _pendingMinimapOptions is not null)
+            {
+                await _interop.AttachMinimapAsync(_pendingMinimapCanvas.Value, _pendingMinimapOptions);
+            }
+
             return;
         }
 
@@ -181,6 +243,14 @@
         }
     }
 
+    public async Task FitViewAsync(double padding = 48)
+    {
+        if (_interop is not null && _engineReady)
+        {
+            await _interop.FitViewAsync(padding);
+        }
+    }
+
     public async Task SetViewportAsync(ViewportState viewport)
     {
         EffectiveController.SetViewport(viewport);
@@ -190,8 +260,24 @@
         }
     }
 
+    public bool Undo() => EffectiveController.Undo();
+
+    public bool Redo() => EffectiveController.Redo();
+
     private BackgroundOptionsDto BuildBackgroundOptions()
-        => new(BackgroundVariant.ToString(), GridGap, GridColor, ShowOrigin);
+    {
+        if (_backgroundOverride is not null)
+        {
+            return _backgroundOverride;
+        }
+
+        var defaultColor = Theme == FlowTheme.Light ? "#94A3B8" : "#475569";
+        return new BackgroundOptionsDto(
+            BackgroundVariant.ToString(),
+            GridGap,
+            GridColor ?? defaultColor,
+            ShowOrigin);
+    }
 
     private SnapOptionsDto BuildSnapOptions()
         => new(SnapToGrid, SnapGridSize);
@@ -305,6 +391,16 @@
         EffectiveController.ApplyClientDeleteSelection(args);
     }
 
+    private void HandleClientUndo()
+    {
+        _ = InvokeAsync(() => EffectiveController.Undo());
+    }
+
+    private void HandleClientRedo()
+    {
+        _ = InvokeAsync(() => EffectiveController.Redo());
+    }
+
     public async ValueTask DisposeAsync()
     {
         UnsubscribeController(_subscribedController);
@@ -317,6 +413,8 @@
             _interop.ClientSelectionChanged -= HandleClientSelectionChanged;
             _interop.ClientEdgeConnected -= HandleClientEdgeConnected;
             _interop.ClientDeleteSelection -= HandleClientDeleteSelection;
+            _interop.ClientUndo -= HandleClientUndo;
+            _interop.ClientRedo -= HandleClientRedo;
             await _interop.DisposeAsync();
         }
     }

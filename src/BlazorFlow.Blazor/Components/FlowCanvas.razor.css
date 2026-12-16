@@ -6,7 +6,42 @@
     user-select: none;
     touch-action: none;
     background-color: var(--bf-bg, #0f172a);
+    color: var(--bf-text, #f1f5f9);
     cursor: grab;
+}
+
+.bf-viewport.bf-theme-dark {
+    --bf-bg: #0f172a;
+    --bf-surface: rgba(15, 23, 42, 0.88);
+    --bf-surface-hover: rgba(51, 65, 85, 0.92);
+    --bf-border: rgba(148, 163, 184, 0.25);
+    --bf-text: #f1f5f9;
+    --bf-text-muted: #94a3b8;
+    --bf-accent: #38bdf8;
+    --bf-node-bg: #1e293b;
+    --bf-node-border: #334155;
+    --bf-node-text: #f1f5f9;
+    --bf-handle-input-bg: #1e293b;
+    --bf-handle-input-border: #94a3b8;
+    --bf-handle-output-bg: #0284c7;
+    --bf-handle-output-border: #7dd3fc;
+}
+
+.bf-viewport.bf-theme-light {
+    --bf-bg: #f8fafc;
+    --bf-surface: rgba(255, 255, 255, 0.92);
+    --bf-surface-hover: #e2e8f0;
+    --bf-border: rgba(148, 163, 184, 0.42);
+    --bf-text: #0f172a;
+    --bf-text-muted: #475569;
+    --bf-accent: #0284c7;
+    --bf-node-bg: #ffffff;
+    --bf-node-border: #cbd5e1;
+    --bf-node-text: #0f172a;
+    --bf-handle-input-bg: #ffffff;
+    --bf-handle-input-border: #64748b;
+    --bf-handle-output-bg: #0284c7;
+    --bf-handle-output-border: #38bdf8;
 }
 
 .bf-viewport.bf-space-pan {
@@ -41,7 +76,6 @@
     width: 0;
     height: 0;
     transform-origin: 0 0;
-    will-change: transform;
 }
 
 .bf-hud-layer {

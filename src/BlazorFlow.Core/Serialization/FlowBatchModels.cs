@@ -23,6 +23,12 @@ public sealed record ConnectionOptionsDto(
     bool PreventCycles,
     string DefaultEdgeType);
 
+public sealed record MinimapOptionsDto(
+    string NodeColor,
+    string SelectedNodeColor,
+    string MaskColor,
+    string ViewportStrokeColor);
+
 public sealed record PortSnapshotDto(
     string Id,
     string NodeId,
@@ -82,6 +88,7 @@ public sealed record DeleteSelectionArgs(
 [JsonSerializable(typeof(BackgroundOptionsDto))]
 [JsonSerializable(typeof(SnapOptionsDto))]
 [JsonSerializable(typeof(ConnectionOptionsDto))]
+[JsonSerializable(typeof(MinimapOptionsDto))]
 [JsonSerializable(typeof(PortSnapshotDto))]
 [JsonSerializable(typeof(NodeSnapshotDto))]
 [JsonSerializable(typeof(EdgeSnapshotDto))]

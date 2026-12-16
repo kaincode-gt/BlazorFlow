@@ -1,0 +1,136 @@
+@using BlazorFlow.Core.Graph
+@using BlazorFlow.Core.Models
+@implements IDisposable
+
+<div class="bf-controls bf-pos-@PositionCss @Class" style="@Style">
+    @if (ShowUndoRedo)
+    {
+        <button type="button"
+                class="bf-ctrl-btn"
+                disabled="@(!CanUndo)"
+                @onclick="HandleUndo"
+                title="Deshacer (Ctrl+Z)"
+                aria-label="Undo">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 14 4 9l5-5" />
+                <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" />
+            </svg>
+        </button>
+        <button type="button"
+                class="bf-ctrl-btn"
+                disabled="@(!CanRedo)"
+                @onclick="HandleRedo"
+                title="Rehacer (Ctrl+Y)"
+                aria-label="Redo">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m15 14 5-5-5-5" />
+                <path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13" />
+            </svg>
+        </button>
+        <span class="bf-ctrl-sep"></span>
+    }
+
+    @if (ShowZoom)
+    {
+        <button type="button"
+                class="bf-ctrl-btn"
+                @onclick="HandleZoomOut"
+                title="Alejar"
+                aria-label="Zoom out">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+        </button>
+        <button type="button"
+                class="bf-ctrl-btn"
+                @onclick="HandleZoomIn"
+                title="Acercar"
+                aria-label="Zoom in">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+        </button>
+    }
+
+    @if (ShowFitView)
+    {
+        <button type="button"
+                class="bf-ctrl-btn"
+                @onclick="HandleFitView"
+                title="Encuadrar grafo (Fit View)"
+                aria-label="Fit view">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 8V5a2 2 0 0 1 2-2h3" />
+                <path d="M16 3h3a2 2 0 0 1 2 2v3" />
+                <path d="M21 16v3a2 2 0 0 1-2 2h-3" />
+                <path d="M8 21H5a2 2 0 0 1-2-2v-3" />
+            </svg>
+        </button>
+    }
+
+    @if (ChildContent is not null)
+    {
+        <span class="bf-ctrl-sep"></span>
+        @ChildContent
+    }
+</div>
+
+@code {
+    [CascadingParameter] private FlowCanvas? Canvas { get; set; }
+
+    [Parameter] public ControlsPosition Position { get; set; } = ControlsPosition.BottomRight;
+    [Parameter] public bool ShowZoom { get; set; } = true;
+    [Parameter] public bool ShowFitView { get; set; } = true;
+    [Parameter] public bool ShowUndoRedo { get; set; } = true;
+    [Parameter] public double FitViewPadding { get; set; } = 56;
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public string? Style { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private FlowController? _subscribedController;
+
+    private bool CanUndo => Canvas?.EffectiveController.CanUndo ?? false;
+    private bool CanRedo => Canvas?.EffectiveController.CanRedo ?? false;
+
+    private string PositionCss => Position switch
+    {
+        ControlsPosition.TopLeft => "top-left",
+        ControlsPosition.TopRight => "top-right",
+        ControlsPosition.BottomLeft => "bottom-left",
+        _ => "bottom-right"
+    };
+
+    protected override void OnParametersSet()
+    {
+        var controller = Canvas?.EffectiveController;
+        if (!ReferenceEquals(_subscribedController, controller))
+        {
+            if (_subscribedController is not null)
+            {
+                _subscribedController.HistoryChanged -= HandleHistoryChanged;
+            }
+            _subscribedController = controller;
+            if (_subscribedController is not null)
+            {
+                _subscribedController.HistoryChanged += HandleHistoryChanged;
+            }
+        }
+    }
+
+    private void HandleHistoryChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void HandleUndo() => Canvas?.Undo();
+    private void HandleRedo() => Canvas?.Redo();
+    private Task HandleZoomIn() => Canvas?.ZoomInAsync() ?? Task.CompletedTask;
+    private Task HandleZoomOut() => Canvas?.ZoomOutAsync() ?? Task.CompletedTask;
+    private Task HandleFitView() => Canvas?.FitViewAsync(FitViewPadding) ?? Task.CompletedTask;
+
+    public void Dispose()
+    {
+        if (_subscribedController is not null)
+        {
+            _subscribedController.HistoryChanged -= HandleHistoryChanged;
+        }
+    }
+}

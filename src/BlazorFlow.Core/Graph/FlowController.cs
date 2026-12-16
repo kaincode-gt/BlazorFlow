@@ -1,20 +1,26 @@
 using BlazorFlow.Core.Algorithms;
+using BlazorFlow.Core.Commands;
 using BlazorFlow.Core.Models;
 using BlazorFlow.Core.Serialization;
 
 namespace BlazorFlow.Core.Graph;
 
 /// <summary>
-/// Coordinates domain mutations, validation, batch snapshot generation, and client intent dispatch.
+/// Coordinates domain mutations, validation, Undo/Redo command history, batch snapshot generation, and client intent dispatch.
 /// </summary>
 public sealed class FlowController
 {
     public FlowGraph Graph { get; }
     public ConnectionValidator Validator { get; }
+    public CommandHistory History { get; }
     public EdgeType DefaultEdgeType { get; set; } = EdgeType.Bezier;
     public bool DefaultEdgeAnimated { get; set; }
 
+    public bool CanUndo => History.CanUndo;
+    public bool CanRedo => History.CanRedo;
+
     public event Action? GraphChanged;
+    public event Action? HistoryChanged;
     public event Action<ViewportState>? ViewportChanged;
     public event Action<IReadOnlyList<NodeMovedArgs>>? NodesMoved;
     public event Action<IReadOnlyList<NodeResizedArgs>>? NodesResized;
@@ -24,47 +30,96 @@ public sealed class FlowController
     public event Action<ConnectionRejectedArgs>? ConnectionRejected;
     public event Action<DeleteSelectionArgs>? ElementsDeleted;
 
-    public FlowController(FlowGraph? graph = null, ConnectionValidator? validator = null)
+    public FlowController(
+        FlowGraph? graph = null,
+        ConnectionValidator? validator = null,
+        CommandHistory? history = null)
     {
         Graph = graph ?? new FlowGraph();
         Validator = validator ?? new ConnectionValidator();
+        History = history ?? new CommandHistory();
+        History.Changed += () => HistoryChanged?.Invoke();
     }
 
-    public NodeModel AddNode(NodeModel node)
+    public NodeModel AddNode(NodeModel node, bool recordHistory = true)
     {
-        var added = Graph.AddNode(node);
-        GraphChanged?.Invoke();
-        return added;
-    }
+        ArgumentNullException.ThrowIfNull(node);
 
-    public bool RemoveNode(string nodeId)
-    {
-        var removed = Graph.RemoveNode(nodeId);
-        if (removed)
+        if (recordHistory)
         {
-            GraphChanged?.Invoke();
+            History.Execute(new AddNodeCommand(node), Graph);
         }
-        return removed;
-    }
-
-    public EdgeModel AddEdge(EdgeModel edge)
-    {
-        var added = Graph.AddEdge(edge);
-        GraphChanged?.Invoke();
-        return added;
-    }
-
-    public bool RemoveEdge(string edgeId)
-    {
-        var removed = Graph.RemoveEdge(edgeId);
-        if (removed)
+        else
         {
-            GraphChanged?.Invoke();
+            Graph.AddNode(node);
         }
-        return removed;
+
+        GraphChanged?.Invoke();
+        return node;
     }
 
-    public bool TryConnect(ConnectionArgs args, out EdgeModel? createdEdge, out string? error)
+    public bool RemoveNode(string nodeId, bool recordHistory = true)
+    {
+        if (!Graph.TryGetNode(nodeId, out var node) || node is null)
+        {
+            return false;
+        }
+
+        if (recordHistory)
+        {
+            var incidentEdges = Graph.Edges
+                .Where(e => string.Equals(e.SourceNodeId, nodeId, StringComparison.Ordinal) ||
+                            string.Equals(e.TargetNodeId, nodeId, StringComparison.Ordinal))
+                .ToArray();
+            History.Execute(new RemoveNodeCommand(node, incidentEdges), Graph);
+        }
+        else
+        {
+            Graph.RemoveNode(nodeId);
+        }
+
+        GraphChanged?.Invoke();
+        return true;
+    }
+
+    public EdgeModel AddEdge(EdgeModel edge, bool recordHistory = true)
+    {
+        ArgumentNullException.ThrowIfNull(edge);
+
+        if (recordHistory)
+        {
+            History.Execute(new AddEdgeCommand(edge), Graph);
+        }
+        else
+        {
+            Graph.AddEdge(edge);
+        }
+
+        GraphChanged?.Invoke();
+        return edge;
+    }
+
+    public bool RemoveEdge(string edgeId, bool recordHistory = true)
+    {
+        if (!Graph.TryGetEdge(edgeId, out var edge) || edge is null)
+        {
+            return false;
+        }
+
+        if (recordHistory)
+        {
+            History.Execute(new RemoveEdgeCommand(edge), Graph);
+        }
+        else
+        {
+            Graph.RemoveEdge(edgeId);
+        }
+
+        GraphChanged?.Invoke();
+        return true;
+    }
+
+    public bool TryConnect(ConnectionArgs args, out EdgeModel? createdEdge, out string? error, bool recordHistory = true)
     {
         var result = Validator.Validate(Graph, args);
         if (!result.IsValid)
@@ -85,11 +140,54 @@ public sealed class FlowController
             Animated = DefaultEdgeAnimated
         };
 
-        Graph.AddEdge(createdEdge);
+        if (recordHistory)
+        {
+            History.Execute(new AddEdgeCommand(createdEdge), Graph);
+        }
+        else
+        {
+            Graph.AddEdge(createdEdge);
+        }
+
         error = null;
         EdgeConnected?.Invoke(createdEdge);
         GraphChanged?.Invoke();
         return true;
+    }
+
+    public bool Undo()
+    {
+        if (!History.Undo(Graph))
+        {
+            return false;
+        }
+
+        NotifySelectionState();
+        GraphChanged?.Invoke();
+        return true;
+    }
+
+    public bool Redo()
+    {
+        if (!History.Redo(Graph))
+        {
+            return false;
+        }
+
+        NotifySelectionState();
+        GraphChanged?.Invoke();
+        return true;
+    }
+
+    public void ClearGraph(bool clearHistory = true)
+    {
+        Graph.Clear();
+        if (clearHistory)
+        {
+            History.Clear();
+        }
+        NotifySelectionState();
+        GraphChanged?.Invoke();
     }
 
     public void SetEdgeTypeForAll(EdgeType edgeType)
@@ -107,6 +205,7 @@ public sealed class FlowController
 
         if (changed)
         {
+            Graph.TouchVersion();
             GraphChanged?.Invoke();
         }
     }
@@ -161,40 +260,52 @@ public sealed class FlowController
         TryConnect(args, out _, out _);
     }
 
-    public DeleteSelectionArgs DeleteSelection()
+    public DeleteSelectionArgs DeleteSelection(bool recordHistory = true)
     {
         var nodeIds = Graph.Nodes.Where(n => n.IsSelected).Select(n => n.Id).ToArray();
         var edgeIds = Graph.Edges.Where(e => e.IsSelected).Select(e => e.Id).ToArray();
-        return DeleteElementsCore(nodeIds, edgeIds);
+        return DeleteElementsCore(nodeIds, edgeIds, recordHistory);
     }
 
     public DeleteSelectionArgs ApplyClientDeleteSelection(DeleteSelectionArgs args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        return DeleteElementsCore(args.NodeIds, args.EdgeIds);
+        return DeleteElementsCore(args.NodeIds, args.EdgeIds, recordHistory: true);
     }
 
-    public void ApplyClientNodesMoved(IReadOnlyList<NodeMovedArgs> updates)
+    public void ApplyClientNodesMoved(IReadOnlyList<NodeMovedArgs> updates, bool recordHistory = true)
     {
         ArgumentNullException.ThrowIfNull(updates);
 
         var applied = new List<NodeMovedArgs>(updates.Count);
+        var snapshots = new List<NodePositionSnapshot>(updates.Count);
+
         foreach (var update in updates)
         {
             if (Graph.TryGetNode(update.Id, out var node) && node is not null)
             {
-                node.X = update.NewX;
-                node.Y = update.NewY;
-                node.IsDragging = false;
+                snapshots.Add(new NodePositionSnapshot(node.Id, node.X, node.Y, update.NewX, update.NewY));
                 applied.Add(update);
             }
         }
 
-        if (applied.Count > 0)
+        if (snapshots.Count == 0)
         {
-            NodesMoved?.Invoke(applied);
-            GraphChanged?.Invoke();
+            return;
         }
+
+        var command = new MoveNodesCommand(snapshots);
+        if (recordHistory)
+        {
+            History.Execute(command, Graph);
+        }
+        else
+        {
+            command.Execute(Graph);
+        }
+
+        NodesMoved?.Invoke(applied);
+        GraphChanged?.Invoke();
     }
 
     public void ApplyClientNodesResized(IReadOnlyList<NodeResizedArgs> updates)
@@ -263,40 +374,70 @@ public sealed class FlowController
 
     private DeleteSelectionArgs DeleteElementsCore(
         IReadOnlyList<string> nodeIds,
-        IReadOnlyList<string> edgeIds)
+        IReadOnlyList<string> edgeIds,
+        bool recordHistory)
     {
-        var deletedEdges = new List<string>();
-        var deletedNodes = new List<string>();
-
-        foreach (var edgeId in edgeIds)
+        var nodesToRemove = new List<NodeModel>();
+        var nodeIdSet = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var id in nodeIds)
         {
-            if (Graph.RemoveEdge(edgeId))
+            if (Graph.TryGetNode(id, out var node) && node is not null && nodeIdSet.Add(id))
             {
-                deletedEdges.Add(edgeId);
+                nodesToRemove.Add(node);
             }
         }
 
-        foreach (var nodeId in nodeIds)
+        var edgesToRemove = new List<EdgeModel>();
+        var edgeIdSet = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var id in edgeIds)
         {
-            if (Graph.RemoveNode(nodeId))
+            if (Graph.TryGetEdge(id, out var edge) && edge is not null && edgeIdSet.Add(id))
             {
-                deletedNodes.Add(nodeId);
+                edgesToRemove.Add(edge);
             }
         }
 
-        var result = new DeleteSelectionArgs(deletedNodes, deletedEdges);
-
-        if (deletedNodes.Count > 0 || deletedEdges.Count > 0)
+        // Capture incident edges of deleted nodes so Undo restores them completely
+        foreach (var edge in Graph.Edges)
         {
-            ElementsDeleted?.Invoke(result);
-            SelectionChanged?.Invoke(Graph.Nodes.Where(n => n.IsSelected).Select(n => n.Id).ToArray());
-            ElementsSelectionChanged?.Invoke(new SelectionChangedArgs(
-                Graph.Nodes.Where(n => n.IsSelected).Select(n => n.Id).ToArray(),
-                Graph.Edges.Where(e => e.IsSelected).Select(e => e.Id).ToArray()));
-            GraphChanged?.Invoke();
+            if ((nodeIdSet.Contains(edge.SourceNodeId) || nodeIdSet.Contains(edge.TargetNodeId)) &&
+                edgeIdSet.Add(edge.Id))
+            {
+                edgesToRemove.Add(edge);
+            }
         }
 
+        if (nodesToRemove.Count == 0 && edgesToRemove.Count == 0)
+        {
+            return new DeleteSelectionArgs([], []);
+        }
+
+        var command = new DeleteElementsCommand(nodesToRemove, edgesToRemove);
+        if (recordHistory)
+        {
+            History.Execute(command, Graph);
+        }
+        else
+        {
+            command.Execute(Graph);
+        }
+
+        var result = new DeleteSelectionArgs(
+            nodesToRemove.Select(n => n.Id).ToArray(),
+            edgesToRemove.Select(e => e.Id).ToArray());
+
+        ElementsDeleted?.Invoke(result);
+        NotifySelectionState();
+        GraphChanged?.Invoke();
         return result;
+    }
+
+    private void NotifySelectionState()
+    {
+        var selectedNodes = Graph.Nodes.Where(n => n.IsSelected).Select(n => n.Id).ToArray();
+        var selectedEdges = Graph.Edges.Where(e => e.IsSelected).Select(e => e.Id).ToArray();
+        SelectionChanged?.Invoke(selectedNodes);
+        ElementsSelectionChanged?.Invoke(new SelectionChangedArgs(selectedNodes, selectedEdges));
     }
 
     private void ApplySelectionCore(

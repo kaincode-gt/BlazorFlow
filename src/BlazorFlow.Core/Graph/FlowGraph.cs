@@ -106,6 +106,11 @@ public sealed class FlowGraph
         return true;
     }
 
+    public void TouchVersion()
+    {
+        Version++;
+    }
+
     public void Clear()
     {
         if (_nodes.Count == 0 && _edges.Count == 0)

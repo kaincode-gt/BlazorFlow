@@ -28,3 +28,25 @@ public enum BackgroundVariant
     Cross,
     None
 }
+
+public enum ControlsPosition
+{
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight
+}
+
+public enum MinimapPosition
+{
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight
+}
+
+public enum FlowTheme
+{
+    Dark,
+    Light
+}

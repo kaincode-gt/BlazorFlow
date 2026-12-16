@@ -1,0 +1,76 @@
+@using BlazorFlow.Core.Models
+@using BlazorFlow.Core.Serialization
+@implements IAsyncDisposable
+
+<div class="bf-minimap bf-pos-@PositionCss @Class" style="@ComputedStyle">
+    <canvas class="bf-minimap-canvas" @ref="_minimapCanvasRef"></canvas>
+</div>
+
+@code {
+    [CascadingParameter] private FlowCanvas? Canvas { get; set; }
+
+    [Parameter] public MinimapPosition Position { get; set; } = MinimapPosition.BottomLeft;
+    [Parameter] public int Width { get; set; } = 200;
+    [Parameter] public int Height { get; set; } = 132;
+    [Parameter] public string? NodeColor { get; set; }
+    [Parameter] public string? SelectedNodeColor { get; set; }
+    [Parameter] public string? MaskColor { get; set; }
+    [Parameter] public string? ViewportStrokeColor { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public string? Style { get; set; }
+
+    private ElementReference _minimapCanvasRef;
+    private MinimapOptionsDto? _lastOptions;
+    private bool _attached;
+
+    private string PositionCss => Position switch
+    {
+        MinimapPosition.TopLeft => "top-left",
+        MinimapPosition.TopRight => "top-right",
+        MinimapPosition.BottomRight => "bottom-right",
+        _ => "bottom-left"
+    };
+
+    private string ComputedStyle =>
+        $"width:{Width}px;height:{Height}px;{Style}";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Canvas is null) return;
+
+        var options = BuildOptions();
+
+        if (firstRender)
+        {
+            _lastOptions = options;
+            _attached = true;
+            await Canvas.AttachMinimapAsync(_minimapCanvasRef, options);
+            return;
+        }
+
+        if (_attached && options != _lastOptions)
+        {
+            _lastOptions = options;
+            await Canvas.UpdateMinimapOptionsAsync(options);
+        }
+    }
+
+    private MinimapOptionsDto BuildOptions()
+    {
+        var isLight = Canvas?.Theme == FlowTheme.Light;
+        return new MinimapOptionsDto(
+            NodeColor ?? (isLight ? "#94a3b8" : "#64748b"),
+            SelectedNodeColor ?? (isLight ? "#0284c7" : "#38bdf8"),
+            MaskColor ?? (isLight ? "rgba(241, 245, 249, 0.58)" : "rgba(2, 6, 23, 0.55)"),
+            ViewportStrokeColor ?? (isLight ? "#0284c7" : "#38bdf8"));
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_attached && Canvas is not null)
+        {
+            _attached = false;
+            await Canvas.DetachMinimapAsync();
+        }
+    }
+}

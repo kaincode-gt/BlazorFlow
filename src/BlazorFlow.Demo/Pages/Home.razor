@@ -1,15 +1,12 @@
 @page "/"
 @using BlazorFlow.Core.Serialization
 
-<PageTitle>BlazorFlow — Fase 3 (Puertos, Cables &amp; Validación DAG)</PageTitle>
+<PageTitle>BlazorFlow — Demo Interactiva (MVP Completo)</PageTitle>
 
-<div class="demo-canvas-wrapper @(_isDark ? "theme-dark" : "theme-light")">
+<div class="demo-canvas-wrapper @(_theme == FlowTheme.Dark ? "theme-dark" : "theme-light")">
     <FlowCanvas @ref="_canvas"
                 Controller="_controller"
-                BackgroundVariant="_variant"
-                GridGap="24"
-                GridColor="@(_isDark ? "#475569" : "#94A3B8")"
-                ShowOrigin="true"
+                Theme="_theme"
                 SnapToGrid="_snapToGrid"
                 SnapGridSize="16"
                 PreventCycles="_preventCycles"
@@ -25,79 +22,110 @@
         <NodeTemplate Context="node">
             @if (node is NodeModel<DemoNodeData> typed)
             {
-                <div class="agent-node @(node.IsSelected ? "selected" : null) kind-@typed.Data.Kind">
-                    <header class="agent-node-header">
-                        <span class="agent-badge">@typed.Data.Badge</span>
-                        <span class="agent-title">@typed.Data.Title</span>
-                    </header>
-
-                    <div class="agent-node-body">
-                        <label class="field-label">Nombre / Alias</label>
-                        <input type="text"
-                               class="field-input"
-                               @bind="typed.Data.Title"
-                               @bind:event="oninput" />
-
-                        @if (typed.Data.Kind == "llm")
+                @if (typed.Data.Compact)
+                {
+                    <div class="compact-node @(node.IsSelected ? "selected" : null)">
+                        @foreach (var port in node.Ports.Where(p => p.Type == PortType.Input))
                         {
-                            <label class="field-label">Modelo</label>
-                            <select class="field-input" @bind="typed.Data.Config">
-                                <option value="gpt-4.1">gpt-4.1</option>
-                                <option value="gemini-2.5-pro">gemini-2.5-pro</option>
-                                <option value="claude-sonnet">claude-sonnet</option>
-                            </select>
+                            <FlowHandle Port="port" OffsetPercent="50" />
                         }
-                        else
+                        <span class="compact-badge">@typed.Data.Badge</span>
+                        <span class="compact-title">@typed.Data.Title</span>
+                        @foreach (var port in node.Ports.Where(p => p.Type == PortType.Output))
                         {
-                            <label class="field-label">@typed.Data.ConfigLabel</label>
-                            <textarea rows="2"
-                                      class="field-input bf-nowheel"
-                                      @bind="typed.Data.Config"></textarea>
+                            <FlowHandle Port="port" OffsetPercent="50" />
                         }
-
-                        <div class="ports-legend">
-                            <div class="ports-col">
-                                @foreach (var port in node.Ports.Where(p => p.Type == PortType.Input))
-                                {
-                                    <div class="port-row port-row-in">
-                                        <FlowHandle Port="port" Inline="true" />
-                                        <span class="port-label">@port.Label</span>
-                                        <span class="port-type-pill type-@port.DataType">@port.DataType</span>
-                                    </div>
-                                }
-                            </div>
-                            <div class="ports-col ports-col-right">
-                                @foreach (var port in node.Ports.Where(p => p.Type == PortType.Output))
-                                {
-                                    <div class="port-row port-row-out">
-                                        <span class="port-type-pill type-@port.DataType">@port.DataType</span>
-                                        <span class="port-label">@port.Label</span>
-                                        <FlowHandle Port="port" Inline="true" />
-                                    </div>
-                                }
-                            </div>
-                        </div>
-
-                        <footer class="agent-node-meta">
-                            <span>(@node.X.ToString("0"), @node.Y.ToString("0"))</span>
-                            <span>@node.Width.ToString("0")×@node.Height.ToString("0")</span>
-                        </footer>
                     </div>
-                </div>
+                }
+                else
+                {
+                    <div class="agent-node @(node.IsSelected ? "selected" : null) kind-@typed.Data.Kind">
+                        <header class="agent-node-header">
+                            <span class="agent-badge">@typed.Data.Badge</span>
+                            <span class="agent-title">@typed.Data.Title</span>
+                        </header>
+
+                        <div class="agent-node-body">
+                            <label class="field-label">Nombre / Alias</label>
+                            <input type="text"
+                                   class="field-input"
+                                   @bind="typed.Data.Title"
+                                   @bind:event="oninput" />
+
+                            @if (typed.Data.Kind == "llm")
+                            {
+                                <label class="field-label">Modelo</label>
+                                <select class="field-input" @bind="typed.Data.Config">
+                                    <option value="gpt-4.1">gpt-4.1</option>
+                                    <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+                                    <option value="claude-sonnet">claude-sonnet</option>
+                                </select>
+                            }
+                            else
+                            {
+                                <label class="field-label">@typed.Data.ConfigLabel</label>
+                                <textarea rows="2"
+                                          class="field-input bf-nowheel"
+                                          @bind="typed.Data.Config"></textarea>
+                            }
+
+                            <div class="ports-legend">
+                                <div class="ports-col">
+                                    @foreach (var port in node.Ports.Where(p => p.Type == PortType.Input))
+                                    {
+                                        <div class="port-row port-row-in">
+                                            <FlowHandle Port="port" Inline="true" />
+                                            <span class="port-label">@port.Label</span>
+                                            <span class="port-type-pill type-@port.DataType">@port.DataType</span>
+                                        </div>
+                                    }
+                                </div>
+                                <div class="ports-col ports-col-right">
+                                    @foreach (var port in node.Ports.Where(p => p.Type == PortType.Output))
+                                    {
+                                        <div class="port-row port-row-out">
+                                            <span class="port-type-pill type-@port.DataType">@port.DataType</span>
+                                            <span class="port-label">@port.Label</span>
+                                            <FlowHandle Port="port" Inline="true" />
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+
+                            <footer class="agent-node-meta">
+                                <span>(@node.X.ToString("0"), @node.Y.ToString("0"))</span>
+                                <span>@node.Width.ToString("0")×@node.Height.ToString("0")</span>
+                            </footer>
+                        </div>
+                    </div>
+                }
             }
         </NodeTemplate>
 
         <ChildContent>
+            <FlowBackground Variant="_variant" Gap="24" ShowOrigin="true" />
+
             <div class="hud-panel hud-top-left">
-                <div class="brand-title">BlazorFlow</div>
-                <div class="brand-subtitle">Fase 3 · Puertos Tipados, Cables Bézier en Canvas &amp; Validación DAG</div>
+                <div class="brand-row">
+                    <div>
+                        <div class="brand-title">BlazorFlow</div>
+                        <div class="brand-subtitle">
+                            @_controller.Graph.Nodes.Count nodos · @_controller.Graph.Edges.Count cables · @($"{_viewport.Zoom * 100:0}%")
+                        </div>
+                    </div>
+                    <div class="scenario-pills">
+                        <button class="pill-btn @(_scenario == "ai" ? "active" : null)" @onclick='() => LoadScenarioAsync("ai")'>AI Agent</button>
+                        <button class="pill-btn @(_scenario == "etl" ? "active" : null)" @onclick='() => LoadScenarioAsync("etl")'>ETL</button>
+                        <button class="pill-btn @(_scenario == "stress" ? "active" : null)" @onclick='() => LoadScenarioAsync("stress")'>Stress 250</button>
+                    </div>
+                </div>
                 <div class="hint-text">
-                    Arrastra desde un puerto para conectar · Shift + Drag para selección por lazo · Supr/Backspace para eliminar
+                    Arrastra puertos para conectar · Shift+Drag lazo · Ctrl+Z/Y historial · Supr eliminar
                 </div>
             </div>
 
             <div class="hud-panel hud-top-right controls">
-                <button class="hud-btn hud-btn-primary" @onclick="AddSampleNode">+ Añadir nodo</button>
+                <button class="hud-btn hud-btn-primary" @onclick="AddSampleNode">+ Nodo</button>
 
                 <select class="hud-select" value="@_edgeType" @onchange="HandleEdgeTypeChanged" title="Estilo de cable">
                     <option value="@EdgeType.Bezier">Bézier</option>
@@ -105,18 +133,29 @@
                     <option value="@EdgeType.Straight">Recto</option>
                 </select>
 
+                <select class="hud-select" @bind="_variant" title="Retícula">
+                    <option value="@BackgroundVariant.Dots">Dots</option>
+                    <option value="@BackgroundVariant.Lines">Lines</option>
+                    <option value="@BackgroundVariant.Cross">Cross</option>
+                    <option value="@BackgroundVariant.None">None</option>
+                </select>
+
                 <button class="hud-btn @(_preventCycles ? "hud-btn-active" : null)" @onclick="ToggleDag" title="Prevenir ciclos (DAG)">
-                    ⭮ DAG: @(_preventCycles ? "ON" : "OFF")
+                    DAG: @(_preventCycles ? "ON" : "OFF")
                 </button>
 
-                <button class="hud-btn @(_snapToGrid ? "hud-btn-active" : null)" @onclick="ToggleSnap" title="Snapping a 16px">
-                    ⊞ Snap: @(_snapToGrid ? "16px" : "OFF")
+                <button class="hud-btn @(_snapToGrid ? "hud-btn-active" : null)" @onclick="ToggleSnap" title="Snapping 16px">
+                    Snap: @(_snapToGrid ? "16px" : "OFF")
+                </button>
+
+                <button class="hud-btn" @onclick="ToggleTheme" title="Cambiar tema">
+                    @(_theme == FlowTheme.Dark ? "☀" : "🌙")
                 </button>
 
                 @if (_selectedNodeCount > 0 || _selectedEdgeCount > 0)
                 {
                     <button class="hud-btn hud-btn-danger" @onclick="DeleteSelected" title="Eliminar selección (Supr)">
-                        🗑 Eliminar (@(_selectedNodeCount + _selectedEdgeCount))
+                        🗑 (@(_selectedNodeCount + _selectedEdgeCount))
                     </button>
                 }
             </div>
@@ -128,34 +167,8 @@
                 </div>
             }
 
-            <div class="hud-panel hud-bottom-left telemetry">
-                <span>X: <strong>@_viewport.X.ToString("0.0")</strong></span>
-                <span>Y: <strong>@_viewport.Y.ToString("0.0")</strong></span>
-                <span>Zoom: <strong>@($"{_viewport.Zoom * 100:0}%")</strong></span>
-                <span class="hud-divider"></span>
-                <span>Nodos: <strong>@_controller.Graph.Nodes.Count</strong></span>
-                <span>Cables: <strong>@_controller.Graph.Edges.Count</strong></span>
-                <span>Sel: <strong>@_selectedNodeCount N / @_selectedEdgeCount C</strong></span>
-            </div>
-
-            <div class="hud-panel hud-bottom-right controls">
-                <select class="hud-select" @bind="_variant" title="Tipo de retícula">
-                    <option value="@BackgroundVariant.Dots">Dots</option>
-                    <option value="@BackgroundVariant.Lines">Lines</option>
-                    <option value="@BackgroundVariant.Cross">Cross</option>
-                    <option value="@BackgroundVariant.None">None</option>
-                </select>
-
-                <button class="hud-btn" @onclick="ToggleTheme" title="Cambiar tema">
-                    @(_isDark ? "☀ Light" : "🌙 Dark")
-                </button>
-
-                <span class="hud-divider"></span>
-
-                <button class="hud-btn" @onclick="() => _canvas?.ZoomOutAsync() ?? Task.CompletedTask" title="Alejar">−</button>
-                <button class="hud-btn" @onclick="() => _canvas?.ResetViewportAsync() ?? Task.CompletedTask" title="Centrar vista">Reset</button>
-                <button class="hud-btn" @onclick="() => _canvas?.ZoomInAsync() ?? Task.CompletedTask" title="Acercar">+</button>
-            </div>
+            <FlowMinimap Position="MinimapPosition.BottomLeft" Width="210" Height="138" />
+            <FlowControls Position="ControlsPosition.BottomRight" ShowFitView="true" ShowUndoRedo="true" />
         </ChildContent>
     </FlowCanvas>
 </div>
@@ -163,10 +176,11 @@
 @code {
     private FlowCanvas? _canvas;
     private readonly FlowController _controller = new() { DefaultEdgeAnimated = true };
-    private ViewportState _viewport = new(80, 130, 0.95);
+    private ViewportState _viewport = new(70, 120, 0.92);
     private BackgroundVariant _variant = BackgroundVariant.Dots;
     private EdgeType _edgeType = EdgeType.Bezier;
-    private bool _isDark = true;
+    private FlowTheme _theme = FlowTheme.Dark;
+    private string _scenario = "ai";
     private bool _snapToGrid = true;
     private bool _preventCycles = true;
     private int _selectedNodeCount;
@@ -178,11 +192,44 @@
     protected override void OnInitialized()
     {
         _controller.SetViewport(_viewport);
-        SeedInitialGraph();
+        SeedAiAgentScenario();
     }
 
-    private void SeedInitialGraph()
+    private async Task LoadScenarioAsync(string scenario)
     {
+        _scenario = scenario;
+        _controller.ClearGraph(clearHistory: true);
+        _selectedNodeCount = 0;
+        _selectedEdgeCount = 0;
+
+        switch (scenario)
+        {
+            case "etl":
+                SeedEtlScenario();
+                ShowToast("Escenario ETL cargado", isError: false);
+                break;
+            case "stress":
+                SeedStressScenario(250);
+                ShowToast("Escenario Stress Test (250 nodos) cargado", isError: false);
+                break;
+            default:
+                SeedAiAgentScenario();
+                ShowToast("Escenario AI Agent Pipeline cargado", isError: false);
+                break;
+        }
+
+        StateHasChanged();
+        await Task.Yield();
+        if (_canvas is not null)
+        {
+            await _canvas.FitViewAsync(64);
+        }
+    }
+
+    private void SeedAiAgentScenario()
+    {
+        _controller.DefaultEdgeAnimated = true;
+
         var trigger = new NodeModel<DemoNodeData>
         {
             Id = "trigger-1",
@@ -192,7 +239,7 @@
             Data = new DemoNodeData("trigger", "HTTP", "Webhook Trigger", "Endpoint", "/api/v1/agents/run")
         };
         var triggerOutJson = trigger.AddPort(PortType.Output, PortAlignment.Right, "json", label: "Payload");
-        var triggerOutText = trigger.AddPort(PortType.Output, PortAlignment.Right, "text", label: "Query");
+        trigger.AddPort(PortType.Output, PortAlignment.Right, "text", label: "Query");
 
         var rag = new NodeModel<DemoNodeData>
         {
@@ -203,7 +250,7 @@
             Data = new DemoNodeData("prompt", "RAG", "Context Builder", "Plantilla", "Resume los documentos clave para {{query}}")
         };
         var ragInJson = rag.AddPort(PortType.Input, PortAlignment.Left, "json", maxConnections: 1, label: "Contexto");
-        var ragInText = rag.AddPort(PortType.Input, PortAlignment.Left, "text", label: "Consulta");
+        rag.AddPort(PortType.Input, PortAlignment.Left, "text", label: "Consulta");
         var ragOutPrompt = rag.AddPort(PortType.Output, PortAlignment.Right, "prompt", label: "Prompt");
 
         var llm = new NodeModel<DemoNodeData>
@@ -216,7 +263,7 @@
         };
         var llmInPrompt = llm.AddPort(PortType.Input, PortAlignment.Left, "prompt", label: "Prompt");
         var llmOutText = llm.AddPort(PortType.Output, PortAlignment.Right, "text", label: "Respuesta");
-        var llmOutJson = llm.AddPort(PortType.Output, PortAlignment.Right, "json", label: "ToolCall");
+        llm.AddPort(PortType.Output, PortAlignment.Right, "json", label: "ToolCall");
 
         var sink = new NodeModel<DemoNodeData>
         {
@@ -228,10 +275,10 @@
         };
         var sinkInAny = sink.AddPort(PortType.Input, PortAlignment.Left, "any", label: "Stream");
 
-        _controller.AddNode(trigger);
-        _controller.AddNode(rag);
-        _controller.AddNode(llm);
-        _controller.AddNode(sink);
+        _controller.AddNode(trigger, recordHistory: false);
+        _controller.AddNode(rag, recordHistory: false);
+        _controller.AddNode(llm, recordHistory: false);
+        _controller.AddNode(sink, recordHistory: false);
 
         _controller.AddEdge(new EdgeModel
         {
@@ -242,7 +289,7 @@
             Type = _edgeType,
             Animated = true,
             Label = "json"
-        });
+        }, recordHistory: false);
 
         _controller.AddEdge(new EdgeModel
         {
@@ -253,7 +300,7 @@
             Type = _edgeType,
             Animated = true,
             Label = "prompt"
-        });
+        }, recordHistory: false);
 
         _controller.AddEdge(new EdgeModel
         {
@@ -263,7 +310,124 @@
             TargetPortId = sinkInAny.Id,
             Type = _edgeType,
             Animated = true
-        });
+        }, recordHistory: false);
+    }
+
+    private void SeedEtlScenario()
+    {
+        _controller.DefaultEdgeAnimated = true;
+
+        var pg = new NodeModel<DemoNodeData>
+        {
+            Id = "etl-pg",
+            Type = "trigger",
+            X = 32,
+            Y = 48,
+            Data = new DemoNodeData("trigger", "SQL", "PostgreSQL Source", "Query", "SELECT * FROM orders WHERE updated_at > @cursor")
+        };
+        var pgOut = pg.AddPort(PortType.Output, PortAlignment.Right, "json", label: "Rows");
+
+        var kafka = new NodeModel<DemoNodeData>
+        {
+            Id = "etl-kafka",
+            Type = "trigger",
+            X = 32,
+            Y = 320,
+            Data = new DemoNodeData("trigger", "EVT", "Kafka Topic", "Topic", "events.payments.v2")
+        };
+        var kafkaOut = kafka.AddPort(PortType.Output, PortAlignment.Right, "json", label: "Events");
+
+        var join = new NodeModel<DemoNodeData>
+        {
+            Id = "etl-join",
+            Type = "prompt",
+            X = 416,
+            Y = 176,
+            Data = new DemoNodeData("prompt", "JOIN", "Stream Enricher", "Regla", "LEFT JOIN ON order_id (window 5m)")
+        };
+        var joinLeft = join.AddPort(PortType.Input, PortAlignment.Left, "json", label: "Left");
+        var joinRight = join.AddPort(PortType.Input, PortAlignment.Left, "json", label: "Right");
+        var joinOut = join.AddPort(PortType.Output, PortAlignment.Right, "json", label: "Enriched");
+
+        var warehouse = new NodeModel<DemoNodeData>
+        {
+            Id = "etl-dw",
+            Type = "output",
+            X = 800,
+            Y = 176,
+            Data = new DemoNodeData("output", "DW", "BigQuery Sink", "Tabla", "analytics.fact_orders")
+        };
+        var dwIn = warehouse.AddPort(PortType.Input, PortAlignment.Left, "any", label: "Batch");
+
+        _controller.AddNode(pg, recordHistory: false);
+        _controller.AddNode(kafka, recordHistory: false);
+        _controller.AddNode(join, recordHistory: false);
+        _controller.AddNode(warehouse, recordHistory: false);
+
+        _controller.AddEdge(new EdgeModel { SourceNodeId = pg.Id, SourcePortId = pgOut.Id, TargetNodeId = join.Id, TargetPortId = joinLeft.Id, Type = _edgeType, Animated = true }, recordHistory: false);
+        _controller.AddEdge(new EdgeModel { SourceNodeId = kafka.Id, SourcePortId = kafkaOut.Id, TargetNodeId = join.Id, TargetPortId = joinRight.Id, Type = _edgeType, Animated = true }, recordHistory: false);
+        _controller.AddEdge(new EdgeModel { SourceNodeId = join.Id, SourcePortId = joinOut.Id, TargetNodeId = warehouse.Id, TargetPortId = dwIn.Id, Type = _edgeType, Animated = true, Label = "enriched" }, recordHistory: false);
+    }
+
+    private void SeedStressScenario(int totalNodes)
+    {
+        _controller.DefaultEdgeAnimated = false;
+        const int cols = 25;
+        const double gapX = 208;
+        const double gapY = 96;
+
+        var created = new List<(NodeModel Node, PortModel InPort, PortModel OutPort)>(totalNodes);
+
+        for (var i = 0; i < totalNodes; i++)
+        {
+            var col = i % cols;
+            var row = i / cols;
+            var node = new NodeModel<DemoNodeData>
+            {
+                Id = $"s-{i + 1}",
+                Type = "compact",
+                X = col * gapX,
+                Y = row * gapY,
+                Width = 156,
+                Height = 44,
+                Data = new DemoNodeData("llm", $"N{i + 1:000}", $"Worker {i + 1}", "", "", Compact: true)
+            };
+            var pIn = node.AddPort(PortType.Input, PortAlignment.Left, "any", label: "In");
+            var pOut = node.AddPort(PortType.Output, PortAlignment.Right, "any", label: "Out");
+            _controller.AddNode(node, recordHistory: false);
+            created.Add((node, pIn, pOut));
+        }
+
+        // Connect adjacent layers in a DAG topology
+        for (var i = 0; i < totalNodes; i++)
+        {
+            var col = i % cols;
+            var row = i / cols;
+            if (col + 1 < cols && i + 1 < totalNodes)
+            {
+                _controller.AddEdge(new EdgeModel
+                {
+                    SourceNodeId = created[i].Node.Id,
+                    SourcePortId = created[i].OutPort.Id,
+                    TargetNodeId = created[i + 1].Node.Id,
+                    TargetPortId = created[i + 1].InPort.Id,
+                    Type = _edgeType,
+                    Animated = false
+                }, recordHistory: false);
+            }
+            if (col + 1 < cols && row % 2 == 0 && i + cols + 1 < totalNodes)
+            {
+                _controller.AddEdge(new EdgeModel
+                {
+                    SourceNodeId = created[i].Node.Id,
+                    SourcePortId = created[i].OutPort.Id,
+                    TargetNodeId = created[i + cols + 1].Node.Id,
+                    TargetPortId = created[i + cols + 1].InPort.Id,
+                    Type = _edgeType,
+                    Animated = false
+                }, recordHistory: false);
+            }
+        }
     }
 
     private void AddSampleNode()
@@ -286,7 +450,7 @@
         node.AddPort(PortType.Output, PortAlignment.Right, "prompt", label: "Siguiente");
 
         _controller.AddNode(node);
-        ShowToast($"Nodo Agente #{idx} añadido", isError: false);
+        ShowToast($"Nodo Agente #{idx} añadido (Ctrl+Z para deshacer)", isError: false);
     }
 
     private void HandleEdgeTypeChanged(ChangeEventArgs e)
@@ -298,10 +462,7 @@
         }
     }
 
-    private void DeleteSelected()
-    {
-        _controller.DeleteSelection();
-    }
+    private void DeleteSelected() => _controller.DeleteSelection();
 
     private void HandleViewportChanged(ViewportState viewport) => _viewport = viewport;
 
@@ -323,19 +484,13 @@
     }
 
     private void HandleEdgeConnected(EdgeModel edge)
-    {
-        ShowToast($"Conectado: {edge.SourceNodeId} → {edge.TargetNodeId}", isError: false);
-    }
+        => ShowToast($"Conectado: {edge.SourceNodeId} → {edge.TargetNodeId}", isError: false);
 
     private void HandleConnectionRejected(ConnectionRejectedArgs args)
-    {
-        ShowToast(args.Reason, isError: true);
-    }
+        => ShowToast(args.Reason, isError: true);
 
     private void HandleElementsDeleted(DeleteSelectionArgs deleted)
-    {
-        ShowToast($"Eliminados: {deleted.NodeIds.Count} nodo(s), {deleted.EdgeIds.Count} cable(s)", isError: false);
-    }
+        => ShowToast($"Eliminados: {deleted.NodeIds.Count} nodo(s), {deleted.EdgeIds.Count} cable(s) (Ctrl+Z restaura)", isError: false);
 
     private void ShowToast(string message, bool isError)
     {
@@ -343,16 +498,23 @@
         _toastIsError = isError;
     }
 
-    private void ToggleTheme() => _isDark = !_isDark;
+    private void ToggleTheme() => _theme = _theme == FlowTheme.Dark ? FlowTheme.Light : FlowTheme.Dark;
     private void ToggleSnap() => _snapToGrid = !_snapToGrid;
     private void ToggleDag() => _preventCycles = !_preventCycles;
 
-    private sealed class DemoNodeData(string kind, string badge, string title, string configLabel, string config)
+    private sealed class DemoNodeData(
+        string kind,
+        string badge,
+        string title,
+        string configLabel,
+        string config,
+        bool Compact = false)
     {
         public string Kind { get; set; } = kind;
         public string Badge { get; set; } = badge;
         public string Title { get; set; } = title;
         public string ConfigLabel { get; set; } = configLabel;
         public string Config { get; set; } = config;
+        public bool Compact { get; } = Compact;
     }
 }

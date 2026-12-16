@@ -13,6 +13,11 @@ export interface BackgroundOptions {
   showOrigin?: boolean;
 }
 
+export interface SnapOptions {
+  enabled: boolean;
+  gridSize: number;
+}
+
 export interface NodeSnapshot {
   id: string;
   x: number;
@@ -43,8 +48,21 @@ export interface GraphBatch {
 export interface EngineOptions {
   viewport: Viewport;
   background: BackgroundOptions;
+  snap: SnapOptions;
   minZoom: number;
   maxZoom: number;
+}
+
+export interface NodeMovedPayload {
+  id: string;
+  newX: number;
+  newY: number;
+}
+
+export interface NodeResizedPayload {
+  id: string;
+  width: number;
+  height: number;
 }
 
 export interface DotNetObjectRef {
@@ -54,4 +72,11 @@ export interface DotNetObjectRef {
 export interface Point {
   x: number;
   y: number;
+}
+
+export interface Rect {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
 }

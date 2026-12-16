@@ -1,0 +1,27 @@
+@using System.Globalization
+@using BlazorFlow.Core.Models
+
+<div class="bf-node @(Node.IsSelected ? "bf-node-selected" : null)"
+     data-bf-node-id="@Node.Id"
+     data-bf-x="@FormatCoord(Node.X)"
+     data-bf-y="@FormatCoord(Node.Y)">
+    @if (NodeTemplate is not null)
+    {
+        @NodeTemplate(Node)
+    }
+    else
+    {
+        <div class="bf-node-default">
+            <div class="bf-node-default-header">@Node.Type</div>
+            <div class="bf-node-default-body">@Node.Id</div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public NodeModel Node { get; set; } = default!;
+    [Parameter] public RenderFragment<NodeModel>? NodeTemplate { get; set; }
+
+    private static string FormatCoord(double value)
+        => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

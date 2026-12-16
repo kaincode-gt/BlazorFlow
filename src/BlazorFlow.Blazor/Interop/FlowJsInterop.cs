@@ -16,6 +16,9 @@ public sealed class FlowJsInterop : IAsyncDisposable
     private bool _isDisposed;
 
     public event Action<ViewportState>? ClientViewportChanged;
+    public event Action<IReadOnlyList<NodeMovedArgs>>? ClientNodesMoved;
+    public event Action<IReadOnlyList<NodeResizedArgs>>? ClientNodesResized;
+    public event Action<IReadOnlyList<string>>? ClientSelectionChanged;
 
     public FlowJsInterop(IJSRuntime jsRuntime)
     {
@@ -30,6 +33,7 @@ public sealed class FlowJsInterop : IAsyncDisposable
         ElementReference nodesLayer,
         ViewportState viewport,
         BackgroundOptionsDto background,
+        SnapOptionsDto snap,
         double minZoom = 0.1,
         double maxZoom = 4.0)
     {
@@ -45,6 +49,7 @@ public sealed class FlowJsInterop : IAsyncDisposable
         {
             viewport = ViewportDto.FromState(viewport),
             background,
+            snap,
             minZoom,
             maxZoom
         };
@@ -94,6 +99,17 @@ public sealed class FlowJsInterop : IAsyncDisposable
         await module.InvokeVoidAsync("setBackground", _engineId, background);
     }
 
+    public async ValueTask SetSnapAsync(SnapOptionsDto snap)
+    {
+        if (!_isInitialized || _isDisposed)
+        {
+            return;
+        }
+
+        var module = await _moduleTask.Value;
+        await module.InvokeVoidAsync("setSnap", _engineId, snap);
+    }
+
     public async ValueTask<ViewportState?> ZoomByAsync(double factor)
     {
         if (!_isInitialized || _isDisposed)
@@ -121,12 +137,29 @@ public sealed class FlowJsInterop : IAsyncDisposable
     [JSInvokable]
     public void OnClientViewportChanged(ViewportDto viewport)
     {
-        if (_isDisposed)
-        {
-            return;
-        }
-
+        if (_isDisposed) return;
         ClientViewportChanged?.Invoke(viewport.ToState());
+    }
+
+    [JSInvokable]
+    public void OnClientNodesMoved(List<NodeMovedArgs> updates)
+    {
+        if (_isDisposed) return;
+        ClientNodesMoved?.Invoke(updates);
+    }
+
+    [JSInvokable]
+    public void OnClientNodesResized(List<NodeResizedArgs> updates)
+    {
+        if (_isDisposed) return;
+        ClientNodesResized?.Invoke(updates);
+    }
+
+    [JSInvokable]
+    public void OnClientSelectionChanged(List<string> selectedIds)
+    {
+        if (_isDisposed) return;
+        ClientSelectionChanged?.Invoke(selectedIds);
     }
 
     public async ValueTask DisposeAsync()

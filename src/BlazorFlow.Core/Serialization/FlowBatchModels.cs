@@ -15,6 +15,10 @@ public sealed record BackgroundOptionsDto(
     string Color,
     bool ShowOrigin = true);
 
+public sealed record SnapOptionsDto(
+    bool Enabled,
+    double GridSize);
+
 public sealed record NodeSnapshotDto(
     string Id,
     double X,
@@ -41,14 +45,20 @@ public sealed record GraphBatchDto(
 
 public sealed record NodeMovedArgs(string Id, double NewX, double NewY);
 
+public sealed record NodeResizedArgs(string Id, double Width, double Height);
+
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(ViewportDto))]
 [JsonSerializable(typeof(BackgroundOptionsDto))]
+[JsonSerializable(typeof(SnapOptionsDto))]
 [JsonSerializable(typeof(NodeSnapshotDto))]
 [JsonSerializable(typeof(EdgeSnapshotDto))]
 [JsonSerializable(typeof(GraphBatchDto))]
 [JsonSerializable(typeof(NodeMovedArgs))]
 [JsonSerializable(typeof(List<NodeMovedArgs>))]
+[JsonSerializable(typeof(NodeResizedArgs))]
+[JsonSerializable(typeof(List<NodeResizedArgs>))]
+[JsonSerializable(typeof(List<string>))]
 public partial class BlazorFlowJsonContext : JsonSerializerContext
 {
 }

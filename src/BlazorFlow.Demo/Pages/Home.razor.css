@@ -12,18 +12,120 @@
     --hud-muted: #94a3b8;
     --hud-btn-bg: rgba(30, 41, 59, 0.9);
     --hud-btn-hover: rgba(51, 65, 85, 0.95);
+    --node-bg: #1e293b;
+    --node-header-bg: rgba(255, 255, 255, 0.04);
+    --node-border: #334155;
+    --input-bg: #0f172a;
+    --input-border: #334155;
 }
 
 .theme-light {
     --bf-bg: #f8fafc;
-    --hud-bg: rgba(255, 255, 255, 0.9);
+    --hud-bg: rgba(255, 255, 255, 0.92);
     --hud-border: rgba(148, 163, 184, 0.4);
     --hud-text: #0f172a;
     --hud-muted: #475569;
     --hud-btn-bg: #f1f5f9;
     --hud-btn-hover: #e2e8f0;
+    --node-bg: #ffffff;
+    --node-header-bg: #f8fafc;
+    --node-border: #cbd5e1;
+    --input-bg: #f8fafc;
+    --input-border: #cbd5e1;
 }
 
+/* Custom Razor node cards */
+.agent-node {
+    width: 248px;
+    border-radius: 12px;
+    background: var(--node-bg);
+    border: 1.5px solid var(--node-border);
+    color: var(--hud-text);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+    overflow: hidden;
+    transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.agent-node.selected {
+    border-color: #38bdf8;
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.3), 0 14px 32px rgba(0, 0, 0, 0.28);
+}
+
+.agent-node-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px;
+    background: var(--node-header-bg);
+    border-bottom: 1px solid var(--node-border);
+}
+
+.agent-badge {
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    padding: 2px 6px;
+    border-radius: 5px;
+    color: #fff;
+    background: #6366f1;
+}
+
+.kind-trigger .agent-badge { background: #10b981; }
+.kind-prompt .agent-badge { background: #f59e0b; }
+.kind-llm .agent-badge { background: #6366f1; }
+.kind-output .agent-badge { background: #0ea5e9; }
+
+.agent-title {
+    font-size: 0.84rem;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.agent-node-body {
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.field-label {
+    font-size: 0.7rem;
+    color: var(--hud-muted);
+    font-weight: 500;
+}
+
+.field-input {
+    width: 100%;
+    box-sizing: border-box;
+    background: var(--input-bg);
+    color: var(--hud-text);
+    border: 1px solid var(--input-border);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 0.78rem;
+    font-family: inherit;
+    resize: vertical;
+}
+
+.field-input:focus {
+    outline: none;
+    border-color: #38bdf8;
+}
+
+.agent-node-meta {
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px dashed var(--node-border);
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.68rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--hud-muted);
+}
+
+/* HUD panels */
 .hud-panel {
     position: absolute;
     background: var(--hud-bg);
@@ -38,6 +140,12 @@
     top: 16px;
     left: 16px;
     padding: 12px 16px;
+}
+
+.hud-top-right {
+    top: 16px;
+    right: 16px;
+    padding: 6px;
 }
 
 .brand-title {
@@ -66,14 +174,20 @@
 
 .telemetry {
     display: flex;
-    gap: 14px;
-    font-size: 0.8rem;
+    align-items: center;
+    gap: 12px;
+    font-size: 0.78rem;
     font-variant-numeric: tabular-nums;
     color: var(--hud-muted);
 }
 
 .telemetry strong {
     color: var(--hud-text);
+}
+
+.telemetry-event {
+    color: #38bdf8;
+    font-weight: 500;
 }
 
 .hud-bottom-right {
@@ -104,9 +218,25 @@
     background: var(--hud-btn-hover);
 }
 
+.hud-btn-primary {
+    background: #2563eb;
+    border-color: #3b82f6;
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.hud-btn-primary:hover {
+    background: #1d4ed8;
+}
+
+.hud-btn-active {
+    border-color: #38bdf8;
+    color: #38bdf8;
+}
+
 .hud-divider {
     width: 1px;
-    height: 18px;
+    height: 16px;
     background: var(--hud-border);
     margin: 0 2px;
 }

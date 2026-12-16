@@ -1,0 +1,52 @@
+.bf-node {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform: translate3d(var(--bf-x, 0px), var(--bf-y, 0px), 0);
+    will-change: transform;
+    pointer-events: auto;
+    cursor: grab;
+    z-index: 1;
+    user-select: none;
+}
+
+.bf-node.bf-node-selected {
+    z-index: 10;
+}
+
+.bf-node.bf-node-dragging {
+    cursor: grabbing;
+    z-index: 20;
+}
+
+.bf-node-default {
+    min-width: 180px;
+    border-radius: 10px;
+    background: var(--bf-node-bg, #1e293b);
+    border: 1px solid var(--bf-node-border, #334155);
+    color: var(--bf-node-text, #f1f5f9);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+    overflow: hidden;
+    transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.bf-node.bf-node-selected .bf-node-default {
+    border-color: var(--bf-accent, #38bdf8);
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35), 0 10px 24px rgba(0, 0, 0, 0.28);
+}
+
+.bf-node-default-header {
+    padding: 8px 12px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    background: rgba(255, 255, 255, 0.04);
+    border-bottom: 1px solid var(--bf-node-border, #334155);
+}
+
+.bf-node-default-body {
+    padding: 10px 12px;
+    font-size: 0.82rem;
+    opacity: 0.85;
+}

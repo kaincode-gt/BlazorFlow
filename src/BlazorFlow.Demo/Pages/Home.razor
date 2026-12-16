@@ -1,6 +1,7 @@
 @page "/"
+@using BlazorFlow.Core.Serialization
 
-<PageTitle>BlazorFlow — Fase 1 (Motor Canvas)</PageTitle>
+<PageTitle>BlazorFlow — Fase 2 (Nodos Híbridos &amp; Arrastre)</PageTitle>
 
 <div class="demo-canvas-wrapper @(_isDark ? "theme-dark" : "theme-light")">
     <FlowCanvas @ref="_canvas"
@@ -9,51 +10,177 @@
                 GridGap="24"
                 GridColor="@(_isDark ? "#475569" : "#94A3B8")"
                 ShowOrigin="true"
-                OnViewportChanged="HandleViewportChanged">
+                SnapToGrid="_snapToGrid"
+                SnapGridSize="16"
+                OnViewportChanged="HandleViewportChanged"
+                OnNodesMoved="HandleNodesMoved"
+                OnNodesResized="HandleNodesResized"
+                OnSelectionChanged="HandleSelectionChanged">
 
-        <div class="hud-panel hud-top-left">
-            <div class="brand-title">BlazorFlow</div>
-            <div class="brand-subtitle">Fase 1 · Motor Canvas 2D (Pan, Zoom Exponencial &amp; Retícula HiDPI)</div>
-            <div class="hint-text">Arrastra el fondo (o Espacio + Click) para pan · Rueda para zoom sobre el cursor</div>
-        </div>
+        <NodeTemplate Context="node">
+            @if (node is NodeModel<DemoNodeData> typed)
+            {
+                <div class="agent-node @(node.IsSelected ? "selected" : null) kind-@typed.Data.Kind">
+                    <header class="agent-node-header">
+                        <span class="agent-badge">@typed.Data.Badge</span>
+                        <span class="agent-title">@typed.Data.Title</span>
+                    </header>
+                    <div class="agent-node-body">
+                        <label class="field-label">Nombre / Alias</label>
+                        <input type="text"
+                               class="field-input"
+                               @bind="typed.Data.Title"
+                               @bind:event="oninput" />
 
-        <div class="hud-panel hud-bottom-left telemetry">
-            <span>X: <strong>@_viewport.X.ToString("0.0")</strong></span>
-            <span>Y: <strong>@_viewport.Y.ToString("0.0")</strong></span>
-            <span>Zoom: <strong>@($"{_viewport.Zoom * 100:0}%")</strong></span>
-        </div>
+                        @if (typed.Data.Kind == "llm")
+                        {
+                            <label class="field-label">Modelo</label>
+                            <select class="field-input" @bind="typed.Data.Config">
+                                <option value="gpt-4.1">gpt-4.1</option>
+                                <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+                                <option value="claude-sonnet">claude-sonnet</option>
+                            </select>
+                        }
+                        else
+                        {
+                            <label class="field-label">@typed.Data.ConfigLabel</label>
+                            <textarea rows="2"
+                                      class="field-input bf-nowheel"
+                                      @bind="typed.Data.Config"></textarea>
+                        }
 
-        <div class="hud-panel hud-bottom-right controls">
-            <select class="hud-select" @bind="_variant" title="Tipo de retícula">
-                <option value="@BackgroundVariant.Dots">Dots</option>
-                <option value="@BackgroundVariant.Lines">Lines</option>
-                <option value="@BackgroundVariant.Cross">Cross</option>
-                <option value="@BackgroundVariant.None">None</option>
-            </select>
+                        <footer class="agent-node-meta">
+                            <span>(@node.X.ToString("0"), @node.Y.ToString("0"))</span>
+                            <span>@node.Width.ToString("0")×@node.Height.ToString("0")</span>
+                        </footer>
+                    </div>
+                </div>
+            }
+        </NodeTemplate>
 
-            <button class="hud-btn" @onclick="ToggleTheme" title="Cambiar tema">
-                @(_isDark ? "☀ Light" : "🌙 Dark")
-            </button>
+        <ChildContent>
+            <div class="hud-panel hud-top-left">
+                <div class="brand-title">BlazorFlow</div>
+                <div class="brand-subtitle">Fase 2 · Nodos Razor Híbridos, Arrastre 60–120 FPS &amp; Snapping</div>
+                <div class="hint-text">
+                    Arrastra nodos · Ctrl/Shift + Click para multiselección · Inputs editables sin disparar drag
+                </div>
+            </div>
 
-            <span class="hud-divider"></span>
+            <div class="hud-panel hud-top-right controls">
+                <button class="hud-btn hud-btn-primary" @onclick="AddSampleNode">+ Añadir nodo</button>
+                <button class="hud-btn @(_snapToGrid ? "hud-btn-active" : null)" @onclick="ToggleSnap" title="Snapping a 16px">
+                    ⊞ Snap: @(_snapToGrid ? "16px" : "OFF")
+                </button>
+            </div>
 
-            <button class="hud-btn" @onclick="() => _canvas?.ZoomOutAsync() ?? Task.CompletedTask" title="Alejar">−</button>
-            <button class="hud-btn" @onclick="() => _canvas?.ResetViewportAsync() ?? Task.CompletedTask" title="Centrar vista">Reset</button>
-            <button class="hud-btn" @onclick="() => _canvas?.ZoomInAsync() ?? Task.CompletedTask" title="Acercar">+</button>
-        </div>
+            <div class="hud-panel hud-bottom-left telemetry">
+                <span>X: <strong>@_viewport.X.ToString("0.0")</strong></span>
+                <span>Y: <strong>@_viewport.Y.ToString("0.0")</strong></span>
+                <span>Zoom: <strong>@($"{_viewport.Zoom * 100:0}%")</strong></span>
+                <span class="hud-divider"></span>
+                <span>Nodos: <strong>@_controller.Graph.Nodes.Count</strong></span>
+                <span>Selección: <strong>@_selectedCount</strong></span>
+                @if (!string.IsNullOrEmpty(_lastEvent))
+                {
+                    <span class="hud-divider"></span>
+                    <span class="telemetry-event">@_lastEvent</span>
+                }
+            </div>
+
+            <div class="hud-panel hud-bottom-right controls">
+                <select class="hud-select" @bind="_variant" title="Tipo de retícula">
+                    <option value="@BackgroundVariant.Dots">Dots</option>
+                    <option value="@BackgroundVariant.Lines">Lines</option>
+                    <option value="@BackgroundVariant.Cross">Cross</option>
+                    <option value="@BackgroundVariant.None">None</option>
+                </select>
+
+                <button class="hud-btn" @onclick="ToggleTheme" title="Cambiar tema">
+                    @(_isDark ? "☀ Light" : "🌙 Dark")
+                </button>
+
+                <span class="hud-divider"></span>
+
+                <button class="hud-btn" @onclick="() => _canvas?.ZoomOutAsync() ?? Task.CompletedTask" title="Alejar">−</button>
+                <button class="hud-btn" @onclick="() => _canvas?.ResetViewportAsync() ?? Task.CompletedTask" title="Centrar vista">Reset</button>
+                <button class="hud-btn" @onclick="() => _canvas?.ZoomInAsync() ?? Task.CompletedTask" title="Acercar">+</button>
+            </div>
+        </ChildContent>
     </FlowCanvas>
 </div>
 
 @code {
     private FlowCanvas? _canvas;
     private readonly FlowController _controller = new();
-    private ViewportState _viewport = new(400, 300, 1.0);
+    private ViewportState _viewport = new(120, 140, 1.0);
     private BackgroundVariant _variant = BackgroundVariant.Dots;
     private bool _isDark = true;
+    private bool _snapToGrid = true;
+    private int _selectedCount;
+    private int _spawnIndex = 1;
+    private string _lastEvent = string.Empty;
 
     protected override void OnInitialized()
     {
         _controller.SetViewport(_viewport);
+        SeedInitialNodes();
+    }
+
+    private void SeedInitialNodes()
+    {
+        _controller.AddNode(CreateDemoNode("trigger-1", "trigger", "HTTP", "Webhook Trigger", "Endpoint", "/api/v1/agents/run", 32, 64));
+        _controller.AddNode(CreateDemoNode("prompt-1", "prompt", "RAG", "Context Builder", "Plantilla", "Resume los documentos clave para {{query}}", 336, 32));
+        _controller.AddNode(CreateDemoNode("llm-1", "llm", "LLM", "Semantic Router", "Modelo", "gemini-2.5-pro", 656, 64));
+        _controller.AddNode(CreateDemoNode("sink-1", "output", "OUT", "Response Sink", "Destino", "SignalR / JSON Stream", 336, 288));
+    }
+
+    private void AddSampleNode()
+    {
+        var idx = _spawnIndex++;
+        var x = 96 + (idx * 48) % 480;
+        var y = 160 + (idx * 32) % 240;
+        _controller.AddNode(CreateDemoNode(
+            $"node-dyn-{idx}",
+            "llm",
+            "NEW",
+            $"Agente #{idx}",
+            "Modelo",
+            "gpt-4.1",
+            x,
+            y));
+        _lastEvent = $"Añadido Agente #{idx}";
+    }
+
+    private static NodeModel<DemoNodeData> CreateDemoNode(
+        string id,
+        string kind,
+        string badge,
+        string title,
+        string configLabel,
+        string config,
+        double x,
+        double y)
+    {
+        var node = new NodeModel<DemoNodeData>
+        {
+            Id = id,
+            Type = kind,
+            X = x,
+            Y = y,
+            Data = new DemoNodeData
+            {
+                Kind = kind,
+                Badge = badge,
+                Title = title,
+                ConfigLabel = configLabel,
+                Config = config
+            }
+        };
+
+        node.AddPort(PortType.Input, PortAlignment.Left);
+        node.AddPort(PortType.Output, PortAlignment.Right);
+        return node;
     }
 
     private void HandleViewportChanged(ViewportState viewport)
@@ -61,8 +188,34 @@
         _viewport = viewport;
     }
 
-    private void ToggleTheme()
+    private void HandleNodesMoved(IReadOnlyList<NodeMovedArgs> updates)
     {
-        _isDark = !_isDark;
+        _lastEvent = updates.Count == 1
+            ? $"Movido {updates[0].Id} → ({updates[0].NewX:0}, {updates[0].NewY:0})"
+            : $"Movidos {updates.Count} nodos en lote";
+    }
+
+    private void HandleNodesResized(IReadOnlyList<NodeResizedArgs> updates)
+    {
+        // Trigger UI refresh so measured dimensions displayed on cards reflect ResizeObserver
+        StateHasChanged();
+    }
+
+    private void HandleSelectionChanged(IReadOnlyList<string> selectedIds)
+    {
+        _selectedCount = selectedIds.Count;
+    }
+
+    private void ToggleTheme() => _isDark = !_isDark;
+
+    private void ToggleSnap() => _snapToGrid = !_snapToGrid;
+
+    private sealed class DemoNodeData
+    {
+        public string Kind { get; set; } = "default";
+        public string Badge { get; set; } = "NODE";
+        public string Title { get; set; } = string.Empty;
+        public string ConfigLabel { get; set; } = "Config";
+        public string Config { get; set; } = string.Empty;
     }
 }

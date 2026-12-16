@@ -10,7 +10,10 @@
     <canvas class="bf-canvas" @ref="_canvasRef"></canvas>
 
     <div class="bf-nodes-layer" @ref="_nodesLayerRef">
-        @* Phase 2 will project FlowNodeWrapper components inside this GPU-transformed plane *@
+        @foreach (var node in EffectiveController.Graph.Nodes)
+        {
+            <FlowNodeWrapper @key="node.Id" Node="node" NodeTemplate="NodeTemplate" />
+        }
     </div>
 
     @if (ChildContent is not null)
@@ -30,19 +33,29 @@
     private FlowController? _effectiveController;
     private FlowController? _subscribedController;
     private BackgroundOptionsDto? _lastBackground;
+    private SnapOptionsDto? _lastSnap;
+    private ViewportState? _lastSyncedViewport;
+    private long _lastSyncedVersion = -1;
+    private bool _pendingBatchSync;
     private bool _engineReady;
 
     [Parameter] public FlowController? Controller { get; set; }
+    [Parameter] public RenderFragment<NodeModel>? NodeTemplate { get; set; }
     [Parameter] public BackgroundVariant BackgroundVariant { get; set; } = BackgroundVariant.Dots;
     [Parameter] public double GridGap { get; set; } = 24;
     [Parameter] public string GridColor { get; set; } = "#94A3B8";
     [Parameter] public bool ShowOrigin { get; set; } = true;
+    [Parameter] public bool SnapToGrid { get; set; } = true;
+    [Parameter] public double SnapGridSize { get; set; } = 16;
     [Parameter] public double MinZoom { get; set; } = 0.1;
     [Parameter] public double MaxZoom { get; set; } = 4.0;
     [Parameter] public string? Class { get; set; }
     [Parameter] public string? Style { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public EventCallback<ViewportState> OnViewportChanged { get; set; }
+    [Parameter] public EventCallback<IReadOnlyList<NodeMovedArgs>> OnNodesMoved { get; set; }
+    [Parameter] public EventCallback<IReadOnlyList<NodeResizedArgs>> OnNodesResized { get; set; }
+    [Parameter] public EventCallback<IReadOnlyList<string>> OnSelectionChanged { get; set; }
 
     public FlowController EffectiveController => _effectiveController ??= Controller ?? new FlowController();
 
@@ -60,6 +73,7 @@
 
             _subscribedController = target;
             _subscribedController.GraphChanged += HandleGraphChanged;
+            _pendingBatchSync = true;
         }
     }
 
@@ -69,9 +83,14 @@
         {
             _interop = new FlowJsInterop(JS);
             _interop.ClientViewportChanged += HandleClientViewportChanged;
+            _interop.ClientNodesMoved += HandleClientNodesMoved;
+            _interop.ClientNodesResized += HandleClientNodesResized;
+            _interop.ClientSelectionChanged += HandleClientSelectionChanged;
 
             var bg = BuildBackgroundOptions();
+            var snap = BuildSnapOptions();
             _lastBackground = bg;
+            _lastSnap = snap;
 
             await _interop.InitializeAsync(
                 _containerRef,
@@ -79,22 +98,44 @@
                 _nodesLayerRef,
                 EffectiveController.Graph.Viewport,
                 bg,
+                snap,
                 MinZoom,
                 MaxZoom);
 
             _engineReady = true;
-            await _interop.ApplyBatchAsync(EffectiveController.CreateSnapshotBatch());
+            _pendingBatchSync = false;
+            _lastSyncedVersion = EffectiveController.Graph.Version;
+            _lastSyncedViewport = EffectiveController.Graph.Viewport;
+            await _interop.ApplyBatchAsync(EffectiveController.CreateSnapshotBatch(includeViewport: true));
             return;
         }
 
-        if (_engineReady && _interop is not null)
+        if (!_engineReady || _interop is null)
         {
-            var bg = BuildBackgroundOptions();
-            if (bg != _lastBackground)
-            {
-                _lastBackground = bg;
-                await _interop.SetBackgroundAsync(bg);
-            }
+            return;
+        }
+
+        var currentBg = BuildBackgroundOptions();
+        if (currentBg != _lastBackground)
+        {
+            _lastBackground = currentBg;
+            await _interop.SetBackgroundAsync(currentBg);
+        }
+
+        var currentSnap = BuildSnapOptions();
+        if (currentSnap != _lastSnap)
+        {
+            _lastSnap = currentSnap;
+            await _interop.SetSnapAsync(currentSnap);
+        }
+
+        if (_pendingBatchSync || _lastSyncedVersion != EffectiveController.Graph.Version)
+        {
+            _pendingBatchSync = false;
+            var includeViewport = EffectiveController.Graph.Viewport != _lastSyncedViewport;
+            _lastSyncedVersion = EffectiveController.Graph.Version;
+            _lastSyncedViewport = EffectiveController.Graph.Viewport;
+            await _interop.ApplyBatchAsync(EffectiveController.CreateSnapshotBatch(includeViewport));
         }
     }
 
@@ -134,30 +175,58 @@
     private BackgroundOptionsDto BuildBackgroundOptions()
         => new(BackgroundVariant.ToString(), GridGap, GridColor, ShowOrigin);
 
+    private SnapOptionsDto BuildSnapOptions()
+        => new(SnapToGrid, SnapGridSize);
+
     private void HandleGraphChanged()
     {
-        if (_interop is null || !_engineReady)
-        {
-            return;
-        }
-
-        _ = InvokeAsync(async () =>
-        {
-            if (_interop is not null && _engineReady)
-            {
-                await _interop.ApplyBatchAsync(EffectiveController.CreateSnapshotBatch());
-            }
-        });
+        _pendingBatchSync = true;
+        _ = InvokeAsync(StateHasChanged);
     }
 
     private void HandleClientViewportChanged(ViewportState viewport)
     {
         EffectiveController.SetViewport(viewport, fromClient: true);
+        _lastSyncedVersion = EffectiveController.Graph.Version;
+        _lastSyncedViewport = viewport;
 
         if (OnViewportChanged.HasDelegate)
         {
             _ = InvokeAsync(() => OnViewportChanged.InvokeAsync(viewport));
         }
+    }
+
+    private void HandleClientNodesMoved(IReadOnlyList<NodeMovedArgs> updates)
+    {
+        EffectiveController.ApplyClientNodesMoved(updates);
+
+        if (OnNodesMoved.HasDelegate)
+        {
+            _ = InvokeAsync(() => OnNodesMoved.InvokeAsync(updates));
+        }
+    }
+
+    private void HandleClientNodesResized(IReadOnlyList<NodeResizedArgs> updates)
+    {
+        EffectiveController.ApplyClientNodesResized(updates);
+
+        if (OnNodesResized.HasDelegate)
+        {
+            _ = InvokeAsync(() => OnNodesResized.InvokeAsync(updates));
+        }
+    }
+
+    private void HandleClientSelectionChanged(IReadOnlyList<string> selectedIds)
+    {
+        EffectiveController.ApplyClientSelectionChanged(selectedIds);
+        _ = InvokeAsync(async () =>
+        {
+            StateHasChanged();
+            if (OnSelectionChanged.HasDelegate)
+            {
+                await OnSelectionChanged.InvokeAsync(selectedIds);
+            }
+        });
     }
 
     public async ValueTask DisposeAsync()
@@ -170,6 +239,9 @@
         if (_interop is not null)
         {
             _interop.ClientViewportChanged -= HandleClientViewportChanged;
+            _interop.ClientNodesMoved -= HandleClientNodesMoved;
+            _interop.ClientNodesResized -= HandleClientNodesResized;
+            _interop.ClientSelectionChanged -= HandleClientSelectionChanged;
             await _interop.DisposeAsync();
         }
     }

@@ -32,3 +32,6 @@ src/BlazorFlow.Blazor/wwwroot/blazorflow.engine.js.map
 # OS
 .DS_Store
 Thumbs.db
+
+# Private notes & documentation
+docs/

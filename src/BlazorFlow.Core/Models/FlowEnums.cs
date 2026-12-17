@@ -50,3 +50,16 @@ public enum FlowTheme
     Dark,
     Light
 }
+
+/// <summary>
+/// Domain-agnostic visual execution state of a node.
+/// </summary>
+public enum NodeExecutionState
+{
+    Idle,
+    Queued,
+    Running,
+    Completed,
+    Error,
+    Stale
+}

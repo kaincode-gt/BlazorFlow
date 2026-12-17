@@ -29,6 +29,17 @@ public sealed record MinimapOptionsDto(
     string MaskColor,
     string ViewportStrokeColor);
 
+public sealed record VirtualizationOptionsDto(
+    bool Enabled,
+    double BufferPx,
+    double LodZoomThreshold,
+    int MaxMountedNodes);
+
+public sealed record VisibilityChangedArgs(
+    IReadOnlyList<string> NodeIds,
+    bool IsLodActive,
+    int TotalNodes);
+
 public sealed record PortSnapshotDto(
     string Id,
     string NodeId,
@@ -44,7 +55,9 @@ public sealed record NodeSnapshotDto(
     double Width,
     double Height,
     bool IsSelected,
-    IReadOnlyList<PortSnapshotDto> Ports);
+    IReadOnlyList<PortSnapshotDto> Ports,
+    string ExecutionState = "Idle",
+    double? ExecutionProgress = null);
 
 public sealed record EdgeSnapshotDto(
     string Id,
@@ -83,12 +96,26 @@ public sealed record DeleteSelectionArgs(
     IReadOnlyList<string> NodeIds,
     IReadOnlyList<string> EdgeIds);
 
+public sealed record NodeExecutionStateChangedArgs(
+    string NodeId,
+    NodeExecutionState PreviousState,
+    NodeExecutionState State,
+    double? Progress,
+    string? Message = null);
+
+public sealed record NodeDataChangedArgs(
+    string NodeId,
+    string? PropertyName = null,
+    long RenderVersion = 0);
+
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(ViewportDto))]
 [JsonSerializable(typeof(BackgroundOptionsDto))]
 [JsonSerializable(typeof(SnapOptionsDto))]
 [JsonSerializable(typeof(ConnectionOptionsDto))]
 [JsonSerializable(typeof(MinimapOptionsDto))]
+[JsonSerializable(typeof(VirtualizationOptionsDto))]
+[JsonSerializable(typeof(VisibilityChangedArgs))]
 [JsonSerializable(typeof(PortSnapshotDto))]
 [JsonSerializable(typeof(NodeSnapshotDto))]
 [JsonSerializable(typeof(EdgeSnapshotDto))]
@@ -100,6 +127,8 @@ public sealed record DeleteSelectionArgs(
 [JsonSerializable(typeof(ConnectionArgs))]
 [JsonSerializable(typeof(SelectionChangedArgs))]
 [JsonSerializable(typeof(DeleteSelectionArgs))]
+[JsonSerializable(typeof(NodeExecutionStateChangedArgs))]
+[JsonSerializable(typeof(NodeDataChangedArgs))]
 [JsonSerializable(typeof(List<string>))]
 public partial class BlazorFlowJsonContext : JsonSerializerContext
 {

@@ -52,11 +52,15 @@ public sealed class CommandHistory
     }
 
     public bool Undo(FlowGraph graph)
+        => TryUndo(graph, out _);
+
+    public bool TryUndo(FlowGraph graph, out IFlowCommand? undoneCommand)
     {
         ArgumentNullException.ThrowIfNull(graph);
 
         if (_undoStack.Last is null)
         {
+            undoneCommand = null;
             return false;
         }
 
@@ -64,22 +68,28 @@ public sealed class CommandHistory
         _undoStack.RemoveLast();
         command.Undo(graph);
         _redoStack.Push(command);
+        undoneCommand = command;
         Changed?.Invoke();
         return true;
     }
 
     public bool Redo(FlowGraph graph)
+        => TryRedo(graph, out _);
+
+    public bool TryRedo(FlowGraph graph, out IFlowCommand? redoneCommand)
     {
         ArgumentNullException.ThrowIfNull(graph);
 
         if (_redoStack.Count == 0)
         {
+            redoneCommand = null;
             return false;
         }
 
         var command = _redoStack.Pop();
         command.Execute(graph);
         _undoStack.AddLast(command);
+        redoneCommand = command;
         Changed?.Invoke();
         return true;
     }

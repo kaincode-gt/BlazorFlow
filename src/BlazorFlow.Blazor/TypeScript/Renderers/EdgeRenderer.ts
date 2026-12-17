@@ -1,6 +1,7 @@
 import type {
   EdgeSnapshot,
   EdgeType,
+  NodeExecutionState,
   PortAlignment,
   PreviewWire,
   Rect,
@@ -15,10 +16,30 @@ export interface ResolvedEdge {
   tgtY: number;
   srcAlign: PortAlignment;
   tgtAlign: PortAlignment;
+  executionState: NodeExecutionState;
   path: Path2D;
   bounds: Rect;
   midX: number;
   midY: number;
+}
+
+/**
+ * Derives a domain-agnostic visual execution state for a cable from its endpoint node states.
+ */
+export function resolveEdgeExecutionState(
+  srcState: NodeExecutionState | undefined,
+  tgtState: NodeExecutionState | undefined
+): NodeExecutionState {
+  const src = srcState ?? "Idle";
+  const tgt = tgtState ?? "Idle";
+
+  if (src === "Error") return "Error";
+  if (src === "Running" || tgt === "Running") return "Running";
+  if (src === "Completed" && tgt === "Error") return "Error";
+  if (src === "Completed" && tgt === "Completed") return "Completed";
+  if (src === "Completed" && tgt === "Queued") return "Queued";
+  if (src === "Stale" || tgt === "Stale") return "Stale";
+  return "Idle";
 }
 
 /**
@@ -181,7 +202,8 @@ export function buildResolvedEdge(
   tgtX: number,
   tgtY: number,
   srcAlign: PortAlignment,
-  tgtAlign: PortAlignment
+  tgtAlign: PortAlignment,
+  executionState: NodeExecutionState = "Idle"
 ): ResolvedEdge {
   const pathStr = computeEdgePathString(
     edge.type,
@@ -202,6 +224,7 @@ export function buildResolvedEdge(
     tgtY,
     srcAlign,
     tgtAlign,
+    executionState,
     path: new Path2D(pathStr),
     bounds: {
       minX: Math.min(srcX, tgtX) - margin,
@@ -239,6 +262,14 @@ export class EdgeRenderer {
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
 
+    const drawDetails = viewport.zoom >= 0.35;
+    const stateStyled: ResolvedEdge[] = [];
+    const highlighted: ResolvedEdge[] = [];
+
+    // Pass 1: Batch normal idle edges with uniform stroke state to minimize Canvas state churn
+    ctx.strokeStyle = "#64748b";
+    ctx.lineWidth = 2.2;
+
     for (const item of edges) {
       // Frustum culling: skip edges completely outside the visible viewport
       if (
@@ -250,30 +281,88 @@ export class EdgeRenderer {
         continue;
       }
 
-      const isSelected = item.edge.isSelected;
-      const isHovered = item.edge.id === hoveredEdgeId;
+      if (item.edge.isSelected || item.edge.id === hoveredEdgeId) {
+        highlighted.push(item);
+        continue;
+      }
 
-      if (isSelected || isHovered) {
+      if (item.executionState !== "Idle") {
+        stateStyled.push(item);
+        continue;
+      }
+
+      ctx.stroke(item.path);
+
+      if (item.edge.animated) {
         ctx.save();
-        ctx.strokeStyle = isSelected
-          ? "rgba(56, 189, 248, 0.35)"
-          : "rgba(148, 163, 184, 0.3)";
-        ctx.lineWidth = isSelected ? 8 : 6;
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([7, 7]);
+        ctx.lineDashOffset = -dashOffset;
         ctx.stroke(item.path);
         ctx.restore();
       }
 
-      // Base wire
+      if (drawDetails) {
+        this.drawArrowhead(ctx, item.tgtX, item.tgtY, item.tgtAlign, "#94a3b8");
+        if (item.edge.label) {
+          this.drawEdgeLabel(ctx, item.midX, item.midY, item.edge.label, false);
+        }
+      }
+    }
+
+    // Pass 1b: Execution-state illuminated edges
+    for (const item of stateStyled) {
+      const style = getExecutionEdgeStyle(item.executionState);
+
+      if (style.glow) {
+        ctx.save();
+        ctx.strokeStyle = style.glow;
+        ctx.lineWidth = 7;
+        ctx.stroke(item.path);
+        ctx.restore();
+      }
+
+      ctx.strokeStyle = style.stroke;
+      ctx.lineWidth = style.lineWidth;
+      ctx.stroke(item.path);
+
+      if (item.executionState === "Running" || item.edge.animated) {
+        ctx.save();
+        ctx.strokeStyle = style.dashColor;
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([7, 7]);
+        ctx.lineDashOffset = -dashOffset;
+        ctx.stroke(item.path);
+        ctx.restore();
+      }
+
+      if (drawDetails) {
+        this.drawArrowhead(ctx, item.tgtX, item.tgtY, item.tgtAlign, style.stroke);
+        if (item.edge.label) {
+          this.drawEdgeLabel(ctx, item.midX, item.midY, item.edge.label, false);
+        }
+      }
+    }
+
+    // Pass 2: Draw hovered and selected edges on top so focus highlights are never occluded
+    for (const item of highlighted) {
+      const isSelected = item.edge.isSelected;
+      const isHovered = item.edge.id === hoveredEdgeId;
+
+      ctx.save();
       ctx.strokeStyle = isSelected
-        ? "#38bdf8"
-        : isHovered
-        ? "#cbd5e1"
-        : "#64748b";
+        ? "rgba(56, 189, 248, 0.35)"
+        : "rgba(148, 163, 184, 0.3)";
+      ctx.lineWidth = isSelected ? 8 : 6;
+      ctx.stroke(item.path);
+      ctx.restore();
+
+      ctx.strokeStyle = isSelected ? "#38bdf8" : "#cbd5e1";
       ctx.lineWidth = isSelected ? 2.8 : 2.2;
       ctx.stroke(item.path);
 
-      // Animated pulse overlay
-      if (item.edge.animated) {
+      if (item.edge.animated || item.executionState === "Running") {
         ctx.save();
         ctx.strokeStyle = isSelected ? "#e0f2fe" : "#38bdf8";
         ctx.lineWidth = 2.4;
@@ -283,17 +372,17 @@ export class EdgeRenderer {
         ctx.restore();
       }
 
-      // Subtle directional arrowhead pointing into target port
-      this.drawArrowhead(
-        ctx,
-        item.tgtX,
-        item.tgtY,
-        item.tgtAlign,
-        isSelected ? "#38bdf8" : isHovered ? "#cbd5e1" : "#94a3b8"
-      );
+      if (drawDetails || isSelected || isHovered) {
+        this.drawArrowhead(
+          ctx,
+          item.tgtX,
+          item.tgtY,
+          item.tgtAlign,
+          isSelected ? "#38bdf8" : "#cbd5e1"
+        );
+      }
 
-      // Optional inline label pill
-      if (item.edge.label) {
+      if (drawDetails && item.edge.label) {
         this.drawEdgeLabel(ctx, item.midX, item.midY, item.edge.label, isSelected);
       }
     }
@@ -471,6 +560,58 @@ export class EdgeRenderer {
     ctx.textBaseline = "middle";
     ctx.fillText(label, x, y + 0.5);
     ctx.restore();
+  }
+}
+
+function getExecutionEdgeStyle(state: NodeExecutionState): {
+  stroke: string;
+  glow: string | null;
+  dashColor: string;
+  lineWidth: number;
+} {
+  switch (state) {
+    case "Running":
+      return {
+        stroke: "#38bdf8",
+        glow: "rgba(56, 189, 248, 0.34)",
+        dashColor: "#e0f2fe",
+        lineWidth: 2.6,
+      };
+    case "Completed":
+      return {
+        stroke: "#10b981",
+        glow: "rgba(16, 185, 129, 0.22)",
+        dashColor: "#a7f3d0",
+        lineWidth: 2.4,
+      };
+    case "Error":
+      return {
+        stroke: "#f43f5e",
+        glow: "rgba(244, 63, 94, 0.28)",
+        dashColor: "#fecdd3",
+        lineWidth: 2.5,
+      };
+    case "Stale":
+      return {
+        stroke: "#f59e0b",
+        glow: null,
+        dashColor: "#fde68a",
+        lineWidth: 2.2,
+      };
+    case "Queued":
+      return {
+        stroke: "#818cf8",
+        glow: "rgba(129, 140, 248, 0.2)",
+        dashColor: "#c7d2fe",
+        lineWidth: 2.3,
+      };
+    default:
+      return {
+        stroke: "#64748b",
+        glow: null,
+        dashColor: "#38bdf8",
+        lineWidth: 2.2,
+      };
   }
 }
 

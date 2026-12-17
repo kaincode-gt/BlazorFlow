@@ -22,16 +22,28 @@ export class SpatialIndex {
     this.cellSize = Math.max(32, cellSize);
   }
 
-  public upsert(id: string, x: number, y: number, width: number, height: number): void {
-    const existing = this.entries.get(id);
-    if (existing) {
-      this.removeFromCells(existing);
-    }
+  public get size(): number {
+    return this.entries.size;
+  }
 
+  public upsert(id: string, x: number, y: number, width: number, height: number): void {
     const minX = x;
     const minY = y;
     const maxX = x + Math.max(1, width);
     const maxY = y + Math.max(1, height);
+
+    const existing = this.entries.get(id);
+    if (existing) {
+      if (
+        existing.minX === minX &&
+        existing.minY === minY &&
+        existing.maxX === maxX &&
+        existing.maxY === maxY
+      ) {
+        return;
+      }
+      this.removeFromCells(existing);
+    }
 
     const startCol = Math.floor(minX / this.cellSize);
     const endCol = Math.floor(maxX / this.cellSize);
@@ -63,10 +75,32 @@ export class SpatialIndex {
   }
 
   public queryRect(rect: Rect): string[] {
+    if (this.entries.size === 0) {
+      return [];
+    }
+
     const startCol = Math.floor(rect.minX / this.cellSize);
     const endCol = Math.floor(rect.maxX / this.cellSize);
     const startRow = Math.floor(rect.minY / this.cellSize);
     const endRow = Math.floor(rect.maxY / this.cellSize);
+
+    // At very low zoom levels a viewport spans thousands of grid cells;
+    // scanning entries directly avoids allocating thousands of cell key strings.
+    const cellCount = (endCol - startCol + 1) * (endRow - startRow + 1);
+    if (cellCount > this.entries.size) {
+      const results: string[] = [];
+      for (const entry of this.entries.values()) {
+        if (
+          entry.maxX >= rect.minX &&
+          entry.minX <= rect.maxX &&
+          entry.maxY >= rect.minY &&
+          entry.minY <= rect.maxY
+        ) {
+          results.push(entry.id);
+        }
+      }
+      return results;
+    }
 
     const matched = new Set<string>();
 

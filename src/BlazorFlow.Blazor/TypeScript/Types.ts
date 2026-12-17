@@ -8,6 +8,13 @@ export type BackgroundVariant = "Dots" | "Lines" | "Cross" | "None";
 export type PortType = "Input" | "Output";
 export type PortAlignment = "Left" | "Right" | "Top" | "Bottom";
 export type EdgeType = "Bezier" | "SmoothStep" | "Straight";
+export type NodeExecutionState =
+  | "Idle"
+  | "Queued"
+  | "Running"
+  | "Completed"
+  | "Error"
+  | "Stale";
 
 export interface BackgroundOptions {
   variant: BackgroundVariant;
@@ -33,6 +40,19 @@ export interface MinimapOptions {
   viewportStrokeColor: string;
 }
 
+export interface VirtualizationOptions {
+  enabled: boolean;
+  bufferPx: number;
+  lodZoomThreshold: number;
+  maxMountedNodes: number;
+}
+
+export interface VisibilityChangedPayload {
+  nodeIds: string[];
+  isLodActive: boolean;
+  totalNodes: number;
+}
+
 export interface PortSnapshot {
   id: string;
   nodeId: string;
@@ -50,6 +70,8 @@ export interface NodeSnapshot {
   height: number;
   isSelected: boolean;
   ports: PortSnapshot[];
+  executionState?: NodeExecutionState;
+  executionProgress?: number | null;
 }
 
 export interface EdgeSnapshot {
@@ -76,6 +98,7 @@ export interface EngineOptions {
   background: BackgroundOptions;
   snap: SnapOptions;
   connection: ConnectionOptions;
+  virtualization?: VirtualizationOptions;
   minZoom: number;
   maxZoom: number;
 }

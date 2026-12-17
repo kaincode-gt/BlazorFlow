@@ -1,10 +1,12 @@
 @using System.Globalization
 @using BlazorFlow.Core.Models
 
-<div class="bf-node @(Node.IsSelected ? "bf-node-selected" : null)"
+<div class="bf-node @(Node.IsSelected ? "bf-node-selected" : null) @ExecutionStateClass"
      data-bf-node-id="@Node.Id"
      data-bf-x="@FormatCoord(Node.X)"
-     data-bf-y="@FormatCoord(Node.Y)">
+     data-bf-y="@FormatCoord(Node.Y)"
+     data-bf-exec-state="@ExecutionStateSlug"
+     title="@Node.ExecutionMessage">
     @if (NodeTemplate is not null)
     {
         @NodeTemplate(Node)
@@ -16,12 +18,111 @@
             <div class="bf-node-default-body">@Node.Id</div>
         </div>
     }
+
+    @if (ShowProgressBar)
+    {
+        <div class="bf-node-progress" aria-hidden="true">
+            @if (Node.ExecutionProgress.HasValue)
+            {
+                <div class="bf-node-progress-bar" style="width: @FormatPercent(Node.ExecutionProgress.Value)"></div>
+            }
+            else
+            {
+                <div class="bf-node-progress-bar bf-node-progress-indeterminate"></div>
+            }
+        </div>
+    }
 </div>
 
 @code {
+    private bool _initialized;
+    private NodeModel? _lastNode;
+    private string? _lastId;
+    private double _lastX;
+    private double _lastY;
+    private double _lastWidth;
+    private double _lastHeight;
+    private bool _lastIsSelected;
+    private NodeExecutionState _lastExecutionState;
+    private double? _lastExecutionProgress;
+    private string? _lastExecutionMessage;
+    private int _lastPortCount;
+    private long _lastRenderVersion;
+    private long _lastExternalRenderEpoch;
+    private RenderFragment<NodeModel>? _lastNodeTemplate;
+
     [Parameter, EditorRequired] public NodeModel Node { get; set; } = default!;
     [Parameter] public RenderFragment<NodeModel>? NodeTemplate { get; set; }
+    [Parameter] public long ExternalRenderEpoch { get; set; }
+
+    private string ExecutionStateSlug => Node.ExecutionState switch
+    {
+        NodeExecutionState.Queued => "queued",
+        NodeExecutionState.Running => "running",
+        NodeExecutionState.Completed => "completed",
+        NodeExecutionState.Error => "error",
+        NodeExecutionState.Stale => "stale",
+        _ => "idle"
+    };
+
+    private string? ExecutionStateClass => Node.ExecutionState == NodeExecutionState.Idle
+        ? null
+        : $"bf-node-state-{ExecutionStateSlug}";
+
+    private bool ShowProgressBar =>
+        Node.ExecutionProgress.HasValue || Node.ExecutionState == NodeExecutionState.Running;
+
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        parameters.SetParameterProperties(this);
+
+        if (_initialized && !HasStateChanged())
+        {
+            return Task.CompletedTask;
+        }
+
+        CaptureSnapshot();
+        _initialized = true;
+        return base.SetParametersAsync(ParameterView.Empty);
+    }
+
+    private bool HasStateChanged()
+        => !ReferenceEquals(_lastNode, Node) ||
+           !string.Equals(_lastId, Node.Id, StringComparison.Ordinal) ||
+           _lastX != Node.X ||
+           _lastY != Node.Y ||
+           _lastWidth != Node.Width ||
+           _lastHeight != Node.Height ||
+           _lastIsSelected != Node.IsSelected ||
+           _lastExecutionState != Node.ExecutionState ||
+           _lastExecutionProgress != Node.ExecutionProgress ||
+           !string.Equals(_lastExecutionMessage, Node.ExecutionMessage, StringComparison.Ordinal) ||
+           _lastPortCount != Node.Ports.Count ||
+           _lastRenderVersion != Node.RenderVersion ||
+           _lastExternalRenderEpoch != ExternalRenderEpoch ||
+           !Equals(_lastNodeTemplate, NodeTemplate);
+
+    private void CaptureSnapshot()
+    {
+        _lastNode = Node;
+        _lastId = Node.Id;
+        _lastX = Node.X;
+        _lastY = Node.Y;
+        _lastWidth = Node.Width;
+        _lastHeight = Node.Height;
+        _lastIsSelected = Node.IsSelected;
+        _lastExecutionState = Node.ExecutionState;
+        _lastExecutionProgress = Node.ExecutionProgress;
+        _lastExecutionMessage = Node.ExecutionMessage;
+        _lastPortCount = Node.Ports.Count;
+        _lastRenderVersion = Node.RenderVersion;
+        _lastExternalRenderEpoch = ExternalRenderEpoch;
+        _lastNodeTemplate = NodeTemplate;
+    }
 
     private static string FormatCoord(double value)
         => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private static string FormatPercent(double progress)
+        => $"{Math.Clamp(progress, 0.0, 1.0) * 100.0:0.##}%";
 }

@@ -350,3 +350,59 @@
 .hud-btn-danger:hover {
     background: rgba(225, 29, 72, 0.3);
 }
+
+.exec-pill {
+    margin-left: auto;
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 2px 6px;
+    border-radius: 999px;
+}
+
+.exec-queued { background: rgba(129, 140, 248, 0.22); color: #a5b4fc; }
+.exec-running { background: rgba(56, 189, 248, 0.22); color: #38bdf8; }
+.exec-completed { background: rgba(16, 185, 129, 0.22); color: #34d399; }
+.exec-error { background: rgba(244, 63, 94, 0.22); color: #fb7185; }
+.exec-stale { background: rgba(245, 158, 11, 0.22); color: #fbbf24; }
+
+.hud-json-panel {
+    top: 64px;
+    right: 16px;
+    width: 440px;
+    max-width: calc(100vw - 32px);
+    height: 360px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 60;
+}
+
+.json-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.82rem;
+}
+
+.json-panel-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.json-textarea {
+    flex: 1;
+    width: 100%;
+    box-sizing: border-box;
+    resize: none;
+    border-radius: 6px;
+    border: 1px solid var(--input-border);
+    background: var(--input-bg);
+    color: var(--hud-text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.72rem;
+    line-height: 1.45;
+    padding: 8px;
+}

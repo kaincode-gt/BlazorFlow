@@ -1,5 +1,30 @@
 import { EdgeRenderer, type ResolvedEdge } from "./Renderers/EdgeRenderer";
-import type { BackgroundOptions, PreviewWire, Rect, Viewport } from "./Types";
+import type {
+  BackgroundOptions,
+  NodeExecutionState,
+  NodeSnapshot,
+  PreviewWire,
+  Rect,
+  Viewport,
+} from "./Types";
+
+export interface LodNodePalette {
+  background: string;
+  header: string;
+  border: string;
+  selectedBorder: string;
+  selectedGlow: string;
+  portFill: string;
+}
+
+const DEFAULT_LOD_PALETTE: LodNodePalette = {
+  background: "#1e293b",
+  header: "rgba(148, 163, 184, 0.16)",
+  border: "#334155",
+  selectedBorder: "#38bdf8",
+  selectedGlow: "rgba(56, 189, 248, 0.32)",
+  portFill: "#38bdf8",
+};
 
 export class CanvasRenderer {
   private readonly canvas: HTMLCanvasElement;
@@ -47,7 +72,9 @@ export class CanvasRenderer {
     hoveredEdgeId: string | null,
     previewWire: PreviewWire | null,
     marqueeRect: Rect | null,
-    dashOffset: number
+    dashOffset: number,
+    lodNodes: Iterable<NodeSnapshot> | null = null,
+    lodPalette: LodNodePalette = DEFAULT_LOD_PALETTE
   ): void {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -70,6 +97,10 @@ export class CanvasRenderer {
       hoveredEdgeId,
       dashOffset
     );
+
+    if (lodNodes) {
+      this.drawLodNodes(ctx, viewport, lodNodes, lodPalette);
+    }
 
     if (previewWire) {
       this.edgeRenderer.renderPreviewWire(ctx, viewport, previewWire, dashOffset);
@@ -199,5 +230,157 @@ export class CanvasRenderer {
     }
 
     ctx.restore();
+  }
+
+  /**
+   * High-throughput Canvas Level-of-Detail node renderer engaged during dense/far-zoomed views (RT-02).
+   * Draws thousands of frustum-culled node cards in < 1.5ms while keeping Blazor DOM node count near zero.
+   */
+  private drawLodNodes(
+    ctx: CanvasRenderingContext2D,
+    viewport: Viewport,
+    nodes: Iterable<NodeSnapshot>,
+    palette: LodNodePalette
+  ): void {
+    const zoom = viewport.zoom;
+    const worldBounds: Rect = {
+      minX: -viewport.x / zoom,
+      minY: -viewport.y / zoom,
+      maxX: (this.cssWidth - viewport.x) / zoom,
+      maxY: (this.cssHeight - viewport.y) / zoom,
+    };
+
+    const drawRounded = zoom >= 0.16;
+    const drawHeaderStrip = zoom >= 0.2;
+    const drawPortDots = zoom >= 0.24;
+    const strokeWidth = Math.max(1.25 / zoom, 1.5);
+    const radius = 8;
+
+    ctx.save();
+    ctx.translate(viewport.x, viewport.y);
+    ctx.scale(zoom, zoom);
+
+    const selected: NodeSnapshot[] = [];
+
+    // Pass 1: Non-selected nodes
+    ctx.fillStyle = palette.background;
+    ctx.strokeStyle = palette.border;
+    ctx.lineWidth = strokeWidth;
+
+    for (const node of nodes) {
+      const w = Math.max(1, node.width);
+      const h = Math.max(1, node.height);
+      if (
+        node.x + w < worldBounds.minX ||
+        node.x > worldBounds.maxX ||
+        node.y + h < worldBounds.minY ||
+        node.y > worldBounds.maxY
+      ) {
+        continue;
+      }
+
+      if (node.isSelected) {
+        selected.push(node);
+        continue;
+      }
+
+      const execColor = getExecutionStateColor(node.executionState);
+      if (execColor) {
+        ctx.strokeStyle = execColor;
+        ctx.lineWidth = strokeWidth * 1.5;
+      }
+
+      if (drawRounded) {
+        ctx.beginPath();
+        ctx.roundRect(node.x, node.y, w, h, radius);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.fillRect(node.x, node.y, w, h);
+        ctx.strokeRect(node.x, node.y, w, h);
+      }
+
+      if (execColor) {
+        ctx.strokeStyle = palette.border;
+        ctx.lineWidth = strokeWidth;
+      }
+
+      if (drawHeaderStrip && h >= 28) {
+        ctx.fillStyle = palette.header;
+        ctx.fillRect(node.x + 2, node.y + 2, Math.max(0, w - 4), Math.min(18, h * 0.35));
+        ctx.fillStyle = palette.background;
+      }
+
+      if (node.executionProgress != null && node.executionProgress >= 0 && h >= 14) {
+        const clamped = Math.min(1, Math.max(0, node.executionProgress));
+        const barH = Math.max(3, Math.min(5, h * 0.1));
+        ctx.fillStyle = execColor ?? "#38bdf8";
+        ctx.fillRect(node.x + 2, node.y + h - barH - 2, Math.max(0, (w - 4) * clamped), barH);
+        ctx.fillStyle = palette.background;
+      }
+
+      if (drawPortDots && node.ports.length > 0) {
+        ctx.fillStyle = palette.portFill;
+        for (const port of node.ports) {
+          let px = node.x + w;
+          let py = node.y + h * 0.5;
+          if (port.alignment === "Left") px = node.x;
+          else if (port.alignment === "Top") {
+            px = node.x + w * 0.5;
+            py = node.y;
+          } else if (port.alignment === "Bottom") {
+            px = node.x + w * 0.5;
+            py = node.y + h;
+          }
+          ctx.fillRect(px - 3, py - 3, 6, 6);
+        }
+        ctx.fillStyle = palette.background;
+      }
+    }
+
+    // Pass 2: Selected nodes on top with highlight ring
+    if (selected.length > 0) {
+      for (const node of selected) {
+        const w = Math.max(1, node.width);
+        const h = Math.max(1, node.height);
+
+        ctx.fillStyle = palette.background;
+        ctx.strokeStyle = palette.selectedGlow;
+        ctx.lineWidth = strokeWidth * 3.2;
+        if (drawRounded) {
+          ctx.beginPath();
+          ctx.roundRect(node.x, node.y, w, h, radius);
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = palette.selectedBorder;
+          ctx.lineWidth = strokeWidth * 1.4;
+          ctx.stroke();
+        } else {
+          ctx.fillRect(node.x, node.y, w, h);
+          ctx.strokeStyle = palette.selectedBorder;
+          ctx.lineWidth = strokeWidth * 1.6;
+          ctx.strokeRect(node.x, node.y, w, h);
+        }
+      }
+    }
+
+    ctx.restore();
+  }
+}
+
+function getExecutionStateColor(state: NodeExecutionState | undefined): string | null {
+  switch (state) {
+    case "Queued":
+      return "#818cf8";
+    case "Running":
+      return "#38bdf8";
+    case "Completed":
+      return "#10b981";
+    case "Error":
+      return "#f43f5e";
+    case "Stale":
+      return "#f59e0b";
+    default:
+      return null;
   }
 }

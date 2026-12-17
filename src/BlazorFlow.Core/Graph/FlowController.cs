@@ -10,6 +10,12 @@ namespace BlazorFlow.Core.Graph;
 /// </summary>
 public sealed class FlowController
 {
+    private int _batchDepth;
+    private bool _batchGraphChanged;
+    private bool _batchHistoryChanged;
+    private readonly List<NodeDataChangedArgs> _batchNodeDataChanges = [];
+    private readonly Dictionary<string, int> _batchNodeDataIndex = new(StringComparer.Ordinal);
+
     public FlowGraph Graph { get; }
     public ConnectionValidator Validator { get; }
     public CommandHistory History { get; }
@@ -29,6 +35,9 @@ public sealed class FlowController
     public event Action<EdgeModel>? EdgeConnected;
     public event Action<ConnectionRejectedArgs>? ConnectionRejected;
     public event Action<DeleteSelectionArgs>? ElementsDeleted;
+    public event Action<string>? NodeDataChanged;
+    public event Action<NodeDataChangedArgs>? NodeDataUpdated;
+    public event Action<NodeExecutionStateChangedArgs>? NodeExecutionStateChanged;
 
     public FlowController(
         FlowGraph? graph = null,
@@ -38,7 +47,57 @@ public sealed class FlowController
         Graph = graph ?? new FlowGraph();
         Validator = validator ?? new ConnectionValidator();
         History = history ?? new CommandHistory();
-        History.Changed += () => HistoryChanged?.Invoke();
+        History.Changed += NotifyHistoryChanged;
+    }
+
+    /// <summary>
+    /// Groups multiple mutations into a single deferred <see cref="GraphChanged"/> and <see cref="HistoryChanged"/> notification.
+    /// Useful when loading or mutating hundreds/thousands of nodes and edges at once.
+    /// </summary>
+    public void RunBatch(Action batchAction)
+    {
+        ArgumentNullException.ThrowIfNull(batchAction);
+        _batchDepth++;
+        try
+        {
+            batchAction();
+        }
+        finally
+        {
+            _batchDepth--;
+            if (_batchDepth == 0)
+            {
+                var fireHistory = _batchHistoryChanged;
+                var fireGraph = _batchGraphChanged;
+                var pendingDataChanges = _batchNodeDataChanges.Count > 0
+                    ? _batchNodeDataChanges.ToArray()
+                    : null;
+
+                _batchHistoryChanged = false;
+                _batchGraphChanged = false;
+                _batchNodeDataChanges.Clear();
+                _batchNodeDataIndex.Clear();
+
+                if (fireHistory)
+                {
+                    HistoryChanged?.Invoke();
+                }
+
+                if (pendingDataChanges is not null)
+                {
+                    foreach (var change in pendingDataChanges)
+                    {
+                        NodeDataChanged?.Invoke(change.NodeId);
+                        NodeDataUpdated?.Invoke(change);
+                    }
+                }
+
+                if (fireGraph)
+                {
+                    GraphChanged?.Invoke();
+                }
+            }
+        }
     }
 
     public NodeModel AddNode(NodeModel node, bool recordHistory = true)
@@ -54,7 +113,7 @@ public sealed class FlowController
             Graph.AddNode(node);
         }
 
-        GraphChanged?.Invoke();
+        NotifyGraphChanged();
         return node;
     }
 
@@ -78,7 +137,7 @@ public sealed class FlowController
             Graph.RemoveNode(nodeId);
         }
 
-        GraphChanged?.Invoke();
+        NotifyGraphChanged();
         return true;
     }
 
@@ -95,7 +154,7 @@ public sealed class FlowController
             Graph.AddEdge(edge);
         }
 
-        GraphChanged?.Invoke();
+        NotifyGraphChanged();
         return edge;
     }
 
@@ -115,7 +174,7 @@ public sealed class FlowController
             Graph.RemoveEdge(edgeId);
         }
 
-        GraphChanged?.Invoke();
+        NotifyGraphChanged();
         return true;
     }
 
@@ -151,32 +210,167 @@ public sealed class FlowController
 
         error = null;
         EdgeConnected?.Invoke(createdEdge);
-        GraphChanged?.Invoke();
+        NotifyGraphChanged();
         return true;
     }
 
     public bool Undo()
     {
-        if (!History.Undo(Graph))
+        if (!History.TryUndo(Graph, out var undoneCommand))
         {
             return false;
         }
 
+        if (undoneCommand is INodeDataCommand dataCommand)
+        {
+            foreach (var nodeId in dataCommand.AffectedNodeIds)
+            {
+                if (Graph.TryGetNode(nodeId, out var node) && node is not null)
+                {
+                    EmitNodeDataChanged(nodeId, null, node.RenderVersion);
+                }
+            }
+        }
+
         NotifySelectionState();
-        GraphChanged?.Invoke();
+        NotifyGraphChanged();
         return true;
     }
 
     public bool Redo()
     {
-        if (!History.Redo(Graph))
+        if (!History.TryRedo(Graph, out var redoneCommand))
         {
             return false;
         }
 
+        if (redoneCommand is INodeDataCommand dataCommand)
+        {
+            foreach (var nodeId in dataCommand.AffectedNodeIds)
+            {
+                if (Graph.TryGetNode(nodeId, out var node) && node is not null)
+                {
+                    EmitNodeDataChanged(nodeId, null, node.RenderVersion);
+                }
+            }
+        }
+
         NotifySelectionState();
-        GraphChanged?.Invoke();
+        NotifyGraphChanged();
         return true;
+    }
+
+    /// <summary>
+    /// Marks a node dirty and raises <see cref="NodeDataChanged"/> (and <see cref="NodeDataUpdated"/>)
+    /// for changes made inside the node UI or from an external inspector panel.
+    /// </summary>
+    public bool NotifyNodeDataChanged(string nodeId, string? propertyName = null, bool notifyGraphChanged = false)
+    {
+        if (string.IsNullOrEmpty(nodeId) || !Graph.TryGetNode(nodeId, out var node) || node is null)
+        {
+            return false;
+        }
+
+        node.MarkDirty();
+        EmitNodeDataChanged(nodeId, propertyName, node.RenderVersion);
+
+        if (notifyGraphChanged)
+        {
+            Graph.TouchVersion();
+            NotifyGraphChanged();
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Replaces the strongly-typed payload on a <see cref="NodeModel{TData}"/> with optional Undo/Redo support,
+    /// marking the node dirty and raising <see cref="NodeDataChanged"/>.
+    /// </summary>
+    public bool UpdateNodeData<TData>(
+        string nodeId,
+        TData newData,
+        bool recordHistory = true,
+        string? propertyName = null,
+        string? description = null)
+    {
+        if (string.IsNullOrEmpty(nodeId) ||
+            !Graph.TryGetNode(nodeId, out var node) ||
+            node is not NodeModel<TData> typed)
+        {
+            return false;
+        }
+
+        if (EqualityComparer<TData>.Default.Equals(typed.Data, newData))
+        {
+            return false;
+        }
+
+        var command = new UpdateNodeDataCommand<TData>(nodeId, typed.Data, newData, description);
+        if (recordHistory)
+        {
+            History.Execute(command, Graph);
+        }
+        else
+        {
+            command.Execute(Graph);
+        }
+
+        EmitNodeDataChanged(nodeId, propertyName, typed.RenderVersion);
+        return true;
+    }
+
+    /// <summary>
+    /// Updates the domain-agnostic visual execution state and optional progress [0.0..1.0] of a node
+    /// without recording an Undo/Redo command.
+    /// </summary>
+    public bool SetNodeExecutionState(
+        string nodeId,
+        NodeExecutionState state,
+        double? progress = null,
+        string? message = null)
+    {
+        if (string.IsNullOrEmpty(nodeId) || !Graph.TryGetNode(nodeId, out var node) || node is null)
+        {
+            return false;
+        }
+
+        double? normalizedProgress = progress.HasValue && double.IsFinite(progress.Value)
+            ? Math.Clamp(progress.Value, 0.0, 1.0)
+            : null;
+
+        if (node.ExecutionState == state &&
+            node.ExecutionProgress == normalizedProgress &&
+            string.Equals(node.ExecutionMessage, message, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var previousState = node.ExecutionState;
+        node.ExecutionState = state;
+        node.ExecutionProgress = normalizedProgress;
+        node.ExecutionMessage = message;
+        node.MarkDirty();
+        Graph.TouchVersion();
+
+        NodeExecutionStateChanged?.Invoke(
+            new NodeExecutionStateChangedArgs(nodeId, previousState, state, normalizedProgress, message));
+        NotifyGraphChanged();
+        return true;
+    }
+
+    /// <summary>
+    /// Resets every node's execution state, progress, and message back to <see cref="NodeExecutionState.Idle"/>.
+    /// </summary>
+    public void ResetExecutionStates()
+    {
+        RunBatch(() =>
+        {
+            foreach (var node in Graph.Nodes)
+            {
+                SetNodeExecutionState(node.Id, NodeExecutionState.Idle, progress: null, message: null);
+            }
+        });
     }
 
     public void ClearGraph(bool clearHistory = true)
@@ -187,8 +381,20 @@ public sealed class FlowController
             History.Clear();
         }
         NotifySelectionState();
-        GraphChanged?.Invoke();
+        NotifyGraphChanged();
     }
+
+    /// <summary>
+    /// Serializes the current graph to JSON using the provided <paramref name="serializer"/> (or a default instance).
+    /// </summary>
+    public string ExportJson(FlowGraphSerializer? serializer = null)
+        => (serializer ?? new FlowGraphSerializer()).Serialize(Graph);
+
+    /// <summary>
+    /// Atomically imports a JSON graph into this controller using the provided <paramref name="serializer"/>.
+    /// </summary>
+    public FlowGraphDocument ImportJson(string json, FlowGraphSerializer? serializer = null, bool clearHistory = true)
+        => (serializer ?? new FlowGraphSerializer()).LoadInto(this, json, clearHistory);
 
     public void SetEdgeTypeForAll(EdgeType edgeType)
     {
@@ -206,7 +412,7 @@ public sealed class FlowController
         if (changed)
         {
             Graph.TouchVersion();
-            GraphChanged?.Invoke();
+            NotifyGraphChanged();
         }
     }
 
@@ -221,7 +427,7 @@ public sealed class FlowController
 
         if (!fromClient)
         {
-            GraphChanged?.Invoke();
+            NotifyGraphChanged();
         }
     }
 
@@ -305,7 +511,7 @@ public sealed class FlowController
         }
 
         NodesMoved?.Invoke(applied);
-        GraphChanged?.Invoke();
+        NotifyGraphChanged();
     }
 
     public void ApplyClientNodesResized(IReadOnlyList<NodeResizedArgs> updates)
@@ -349,7 +555,9 @@ public sealed class FlowController
                     p.Type.ToString(),
                     p.Alignment.ToString(),
                     p.DataType,
-                    p.MaxConnections)).ToArray()))
+                    p.MaxConnections)).ToArray(),
+                n.ExecutionState.ToString(),
+                n.ExecutionProgress))
             .ToArray();
 
         var edges = Graph.Edges
@@ -428,7 +636,7 @@ public sealed class FlowController
 
         ElementsDeleted?.Invoke(result);
         NotifySelectionState();
-        GraphChanged?.Invoke();
+        NotifyGraphChanged();
         return result;
     }
 
@@ -491,7 +699,50 @@ public sealed class FlowController
 
         if (!fromClient)
         {
-            GraphChanged?.Invoke();
+            NotifyGraphChanged();
         }
+    }
+
+    private void EmitNodeDataChanged(string nodeId, string? propertyName, long renderVersion)
+    {
+        var args = new NodeDataChangedArgs(nodeId, propertyName, renderVersion);
+        if (_batchDepth > 0)
+        {
+            if (_batchNodeDataIndex.TryGetValue(nodeId, out var idx))
+            {
+                _batchNodeDataChanges[idx] = args;
+            }
+            else
+            {
+                _batchNodeDataIndex[nodeId] = _batchNodeDataChanges.Count;
+                _batchNodeDataChanges.Add(args);
+            }
+            return;
+        }
+
+        NodeDataChanged?.Invoke(nodeId);
+        NodeDataUpdated?.Invoke(args);
+    }
+
+    private void NotifyGraphChanged()
+    {
+        if (_batchDepth > 0)
+        {
+            _batchGraphChanged = true;
+            return;
+        }
+
+        GraphChanged?.Invoke();
+    }
+
+    private void NotifyHistoryChanged()
+    {
+        if (_batchDepth > 0)
+        {
+            _batchHistoryChanged = true;
+            return;
+        }
+
+        HistoryChanged?.Invoke();
     }
 }

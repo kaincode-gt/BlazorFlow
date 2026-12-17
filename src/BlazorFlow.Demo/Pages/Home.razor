@@ -1,5 +1,7 @@
 @page "/"
+@using BlazorFlow.Core.Algorithms
 @using BlazorFlow.Core.Serialization
+@implements IDisposable
 
 <PageTitle>BlazorFlow — Demo Interactiva (MVP Completo)</PageTitle>
 
@@ -11,13 +13,16 @@
                 SnapGridSize="16"
                 PreventCycles="_preventCycles"
                 DefaultEdgeType="_edgeType"
+                EnableVirtualization="_enableVirtualization"
                 OnViewportChanged="HandleViewportChanged"
                 OnNodesMoved="HandleNodesMoved"
                 OnNodesResized="HandleNodesResized"
                 OnElementsSelectionChanged="HandleSelectionChanged"
                 OnEdgeConnected="HandleEdgeConnected"
                 OnConnectionRejected="HandleConnectionRejected"
-                OnElementsDeleted="HandleElementsDeleted">
+                OnElementsDeleted="HandleElementsDeleted"
+                OnVisibilityChanged="HandleVisibilityChanged"
+                OnNodeDataChanged="HandleNodeDataChanged">
 
         <NodeTemplate Context="node">
             @if (node is NodeModel<DemoNodeData> typed)
@@ -43,19 +48,27 @@
                         <header class="agent-node-header">
                             <span class="agent-badge">@typed.Data.Badge</span>
                             <span class="agent-title">@typed.Data.Title</span>
+                            @if (node.ExecutionState != NodeExecutionState.Idle)
+                            {
+                                <span class="exec-pill exec-@node.ExecutionState.ToString().ToLowerInvariant()">
+                                    @node.ExecutionState
+                                </span>
+                            }
                         </header>
 
                         <div class="agent-node-body">
                             <label class="field-label">Nombre / Alias</label>
                             <input type="text"
                                    class="field-input"
-                                   @bind="typed.Data.Title"
-                                   @bind:event="oninput" />
+                                   value="@typed.Data.Title"
+                                   @oninput="e => UpdateNodeTitle(typed, e.Value?.ToString())" />
 
                             @if (typed.Data.Kind == "llm")
                             {
                                 <label class="field-label">Modelo</label>
-                                <select class="field-input" @bind="typed.Data.Config">
+                                <select class="field-input"
+                                        value="@typed.Data.Config"
+                                        @onchange="e => UpdateNodeConfig(typed, e.Value?.ToString())">
                                     <option value="gpt-4.1">gpt-4.1</option>
                                     <option value="gemini-2.5-pro">gemini-2.5-pro</option>
                                     <option value="claude-sonnet">claude-sonnet</option>
@@ -66,7 +79,8 @@
                                 <label class="field-label">@typed.Data.ConfigLabel</label>
                                 <textarea rows="2"
                                           class="field-input bf-nowheel"
-                                          @bind="typed.Data.Config"></textarea>
+                                          value="@typed.Data.Config"
+                                          @onchange="e => UpdateNodeConfig(typed, e.Value?.ToString())"></textarea>
                             }
 
                             <div class="ports-legend">
@@ -110,13 +124,14 @@
                     <div>
                         <div class="brand-title">BlazorFlow</div>
                         <div class="brand-subtitle">
-                            @_controller.Graph.Nodes.Count nodos · @_controller.Graph.Edges.Count cables · @($"{_viewport.Zoom * 100:0}%")
+                            @_controller.Graph.Nodes.Count nodos (@(_isLodActive ? "Canvas LOD" : $"{_mountedNodeCount} DOM")) · @_controller.Graph.Edges.Count cables · @($"{_viewport.Zoom * 100:0}%")
                         </div>
                     </div>
                     <div class="scenario-pills">
                         <button class="pill-btn @(_scenario == "ai" ? "active" : null)" @onclick='() => LoadScenarioAsync("ai")'>AI Agent</button>
                         <button class="pill-btn @(_scenario == "etl" ? "active" : null)" @onclick='() => LoadScenarioAsync("etl")'>ETL</button>
                         <button class="pill-btn @(_scenario == "stress" ? "active" : null)" @onclick='() => LoadScenarioAsync("stress")'>Stress 250</button>
+                        <button class="pill-btn @(_scenario == "stress1500" ? "active" : null)" @onclick='() => LoadScenarioAsync("stress1500")'>Stress 1.5k</button>
                     </div>
                 </div>
                 <div class="hint-text">
@@ -126,6 +141,18 @@
 
             <div class="hud-panel hud-top-right controls">
                 <button class="hud-btn hud-btn-primary" @onclick="AddSampleNode">+ Nodo</button>
+
+                <button class="hud-btn @(_isSimulating ? "hud-btn-active" : null)"
+                        @onclick="ToggleSimulateStatesAsync"
+                        title="Simular estados visuales de ejecución (Capa 1)">
+                    @(_isSimulating ? "⏹ Detener" : "▶ Estados")
+                </button>
+
+                <button class="hud-btn @(_showJsonPanel ? "hud-btn-active" : null)"
+                        @onclick="ToggleJsonPanel"
+                        title="Exportar / Importar grafo JSON polimórfico">
+                    JSON
+                </button>
 
                 <select class="hud-select" value="@_edgeType" @onchange="HandleEdgeTypeChanged" title="Estilo de cable">
                     <option value="@EdgeType.Bezier">Bézier</option>
@@ -148,6 +175,10 @@
                     Snap: @(_snapToGrid ? "16px" : "OFF")
                 </button>
 
+                <button class="hud-btn @(_enableVirtualization ? "hud-btn-active" : null)" @onclick="ToggleVirtualization" title="Virtualización espacial de nodos (RT-02)">
+                    Virt: @(_enableVirtualization ? "ON" : "OFF")
+                </button>
+
                 <button class="hud-btn" @onclick="ToggleTheme" title="Cambiar tema">
                     @(_theme == FlowTheme.Dark ? "☀" : "🌙")
                 </button>
@@ -167,6 +198,21 @@
                 </div>
             }
 
+            @if (_showJsonPanel)
+            {
+                <div class="hud-panel hud-json-panel bf-nowheel">
+                    <div class="json-panel-header">
+                        <strong>Grafo JSON (Capa 1)</strong>
+                        <div class="json-panel-actions">
+                            <button class="hud-btn" @onclick="RefreshJsonFromGraph">Refrescar</button>
+                            <button class="hud-btn hud-btn-primary" @onclick="ImportJsonToGraphAsync">Importar</button>
+                            <button class="hud-btn" @onclick="CloseJsonPanel">✕</button>
+                        </div>
+                    </div>
+                    <textarea class="json-textarea bf-nowheel" @bind="_jsonText" spellcheck="false"></textarea>
+                </div>
+            }
+
             <FlowMinimap Position="MinimapPosition.BottomLeft" Width="210" Height="138" />
             <FlowControls Position="ControlsPosition.BottomRight" ShowFitView="true" ShowUndoRedo="true" />
         </ChildContent>
@@ -176,6 +222,11 @@
 @code {
     private FlowCanvas? _canvas;
     private readonly FlowController _controller = new() { DefaultEdgeAnimated = true };
+    private readonly FlowGraphSerializer _serializer = CreateDemoSerializer();
+    private CancellationTokenSource? _simCts;
+    private bool _isSimulating;
+    private bool _showJsonPanel;
+    private string _jsonText = string.Empty;
     private ViewportState _viewport = new(70, 120, 0.92);
     private BackgroundVariant _variant = BackgroundVariant.Dots;
     private EdgeType _edgeType = EdgeType.Bezier;
@@ -183,6 +234,9 @@
     private string _scenario = "ai";
     private bool _snapToGrid = true;
     private bool _preventCycles = true;
+    private bool _enableVirtualization = true;
+    private int _mountedNodeCount;
+    private bool _isLodActive;
     private int _selectedNodeCount;
     private int _selectedEdgeCount;
     private int _spawnIndex = 1;
@@ -197,26 +251,35 @@
 
     private async Task LoadScenarioAsync(string scenario)
     {
+        StopSimulation();
         _scenario = scenario;
-        _controller.ClearGraph(clearHistory: true);
         _selectedNodeCount = 0;
         _selectedEdgeCount = 0;
 
-        switch (scenario)
+        _controller.RunBatch(() =>
         {
-            case "etl":
-                SeedEtlScenario();
-                ShowToast("Escenario ETL cargado", isError: false);
-                break;
-            case "stress":
-                SeedStressScenario(250);
-                ShowToast("Escenario Stress Test (250 nodos) cargado", isError: false);
-                break;
-            default:
-                SeedAiAgentScenario();
-                ShowToast("Escenario AI Agent Pipeline cargado", isError: false);
-                break;
-        }
+            _controller.ClearGraph(clearHistory: true);
+
+            switch (scenario)
+            {
+                case "etl":
+                    SeedEtlScenario();
+                    ShowToast("Escenario ETL cargado", isError: false);
+                    break;
+                case "stress":
+                    SeedStressScenario(250, cols: 25);
+                    ShowToast("Escenario Stress Test (250 nodos) cargado", isError: false);
+                    break;
+                case "stress1500":
+                    SeedStressScenario(1500, cols: 50);
+                    ShowToast("Escenario Stress Test (1.500 nodos · RT-02 virtualizado) cargado", isError: false);
+                    break;
+                default:
+                    SeedAiAgentScenario();
+                    ShowToast("Escenario AI Agent Pipeline cargado", isError: false);
+                    break;
+            }
+        });
 
         StateHasChanged();
         await Task.Yield();
@@ -369,65 +432,67 @@
         _controller.AddEdge(new EdgeModel { SourceNodeId = join.Id, SourcePortId = joinOut.Id, TargetNodeId = warehouse.Id, TargetPortId = dwIn.Id, Type = _edgeType, Animated = true, Label = "enriched" }, recordHistory: false);
     }
 
-    private void SeedStressScenario(int totalNodes)
+    private void SeedStressScenario(int totalNodes, int cols = 25)
     {
         _controller.DefaultEdgeAnimated = false;
-        const int cols = 25;
         const double gapX = 208;
         const double gapY = 96;
 
-        var created = new List<(NodeModel Node, PortModel InPort, PortModel OutPort)>(totalNodes);
-
-        for (var i = 0; i < totalNodes; i++)
+        _controller.RunBatch(() =>
         {
-            var col = i % cols;
-            var row = i / cols;
-            var node = new NodeModel<DemoNodeData>
-            {
-                Id = $"s-{i + 1}",
-                Type = "compact",
-                X = col * gapX,
-                Y = row * gapY,
-                Width = 156,
-                Height = 44,
-                Data = new DemoNodeData("llm", $"N{i + 1:000}", $"Worker {i + 1}", "", "", Compact: true)
-            };
-            var pIn = node.AddPort(PortType.Input, PortAlignment.Left, "any", label: "In");
-            var pOut = node.AddPort(PortType.Output, PortAlignment.Right, "any", label: "Out");
-            _controller.AddNode(node, recordHistory: false);
-            created.Add((node, pIn, pOut));
-        }
+            var created = new List<(NodeModel Node, PortModel InPort, PortModel OutPort)>(totalNodes);
 
-        // Connect adjacent layers in a DAG topology
-        for (var i = 0; i < totalNodes; i++)
-        {
-            var col = i % cols;
-            var row = i / cols;
-            if (col + 1 < cols && i + 1 < totalNodes)
+            for (var i = 0; i < totalNodes; i++)
             {
-                _controller.AddEdge(new EdgeModel
+                var col = i % cols;
+                var row = i / cols;
+                var node = new NodeModel<DemoNodeData>
                 {
-                    SourceNodeId = created[i].Node.Id,
-                    SourcePortId = created[i].OutPort.Id,
-                    TargetNodeId = created[i + 1].Node.Id,
-                    TargetPortId = created[i + 1].InPort.Id,
-                    Type = _edgeType,
-                    Animated = false
-                }, recordHistory: false);
+                    Id = $"s-{i + 1}",
+                    Type = "compact",
+                    X = col * gapX,
+                    Y = row * gapY,
+                    Width = 156,
+                    Height = 44,
+                    Data = new DemoNodeData("llm", $"N{i + 1:0000}", $"Worker {i + 1}", "", "", Compact: true)
+                };
+                var pIn = node.AddPort(PortType.Input, PortAlignment.Left, "any", label: "In");
+                var pOut = node.AddPort(PortType.Output, PortAlignment.Right, "any", label: "Out");
+                _controller.AddNode(node, recordHistory: false);
+                created.Add((node, pIn, pOut));
             }
-            if (col + 1 < cols && row % 2 == 0 && i + cols + 1 < totalNodes)
+
+            // Connect adjacent layers in a DAG topology
+            for (var i = 0; i < totalNodes; i++)
             {
-                _controller.AddEdge(new EdgeModel
+                var col = i % cols;
+                var row = i / cols;
+                if (col + 1 < cols && i + 1 < totalNodes)
                 {
-                    SourceNodeId = created[i].Node.Id,
-                    SourcePortId = created[i].OutPort.Id,
-                    TargetNodeId = created[i + cols + 1].Node.Id,
-                    TargetPortId = created[i + cols + 1].InPort.Id,
-                    Type = _edgeType,
-                    Animated = false
-                }, recordHistory: false);
+                    _controller.AddEdge(new EdgeModel
+                    {
+                        SourceNodeId = created[i].Node.Id,
+                        SourcePortId = created[i].OutPort.Id,
+                        TargetNodeId = created[i + 1].Node.Id,
+                        TargetPortId = created[i + 1].InPort.Id,
+                        Type = _edgeType,
+                        Animated = false
+                    }, recordHistory: false);
+                }
+                if (col + 1 < cols && row % 2 == 0 && i + cols + 1 < totalNodes)
+                {
+                    _controller.AddEdge(new EdgeModel
+                    {
+                        SourceNodeId = created[i].Node.Id,
+                        SourcePortId = created[i].OutPort.Id,
+                        TargetNodeId = created[i + cols + 1].Node.Id,
+                        TargetPortId = created[i + cols + 1].InPort.Id,
+                        Type = _edgeType,
+                        Animated = false
+                    }, recordHistory: false);
+                }
             }
-        }
+        });
     }
 
     private void AddSampleNode()
@@ -475,7 +540,13 @@
             isError: false);
     }
 
-    private void HandleNodesResized(IReadOnlyList<NodeResizedArgs> _) => StateHasChanged();
+    private void HandleNodesResized(IReadOnlyList<NodeResizedArgs> _) { }
+
+    private void HandleVisibilityChanged(VisibilityChangedArgs visibility)
+    {
+        _mountedNodeCount = visibility.IsLodActive ? 0 : visibility.NodeIds.Count;
+        _isLodActive = visibility.IsLodActive;
+    }
 
     private void HandleSelectionChanged(SelectionChangedArgs selection)
     {
@@ -492,6 +563,167 @@
     private void HandleElementsDeleted(DeleteSelectionArgs deleted)
         => ShowToast($"Eliminados: {deleted.NodeIds.Count} nodo(s), {deleted.EdgeIds.Count} cable(s) (Ctrl+Z restaura)", isError: false);
 
+    private void UpdateNodeTitle(NodeModel<DemoNodeData> node, string? value)
+    {
+        node.Data.Title = value ?? string.Empty;
+        _controller.NotifyNodeDataChanged(node.Id, nameof(DemoNodeData.Title));
+    }
+
+    private void UpdateNodeConfig(NodeModel<DemoNodeData> node, string? value)
+    {
+        node.Data.Config = value ?? string.Empty;
+        _controller.NotifyNodeDataChanged(node.Id, nameof(DemoNodeData.Config));
+    }
+
+    private void HandleNodeDataChanged(string nodeId)
+    {
+        if (!_controller.Graph.TryGetNode(nodeId, out var node) || node is null)
+        {
+            return;
+        }
+
+        if (node.ExecutionState is NodeExecutionState.Completed or NodeExecutionState.Error)
+        {
+            _controller.SetNodeExecutionState(nodeId, NodeExecutionState.Stale, progress: null, message: "Datos modificados");
+        }
+    }
+
+    private async Task ToggleSimulateStatesAsync()
+    {
+        if (_isSimulating)
+        {
+            StopSimulation();
+            _controller.ResetExecutionStates();
+            ShowToast("Estados visuales restablecidos a Idle", isError: false);
+            return;
+        }
+
+        var sortResult = TopologicalSorter.Sort(_controller.Graph);
+        IReadOnlyList<string> order = sortResult.IsAcyclic
+            ? sortResult.OrderedNodeIds
+            : _controller.Graph.Nodes.Select(n => n.Id).ToArray();
+
+        if (order.Count == 0)
+        {
+            return;
+        }
+
+        _simCts = new CancellationTokenSource();
+        var ct = _simCts.Token;
+        _isSimulating = true;
+
+        try
+        {
+            _controller.RunBatch(() =>
+            {
+                foreach (var nodeId in order)
+                {
+                    _controller.SetNodeExecutionState(nodeId, NodeExecutionState.Queued, progress: null);
+                }
+            });
+
+            var maxAnimatedNodes = Math.Min(order.Count, 24);
+            for (var i = 0; i < maxAnimatedNodes; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var nodeId = order[i];
+
+                for (var step = 1; step <= 4; step++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    _controller.SetNodeExecutionState(nodeId, NodeExecutionState.Running, progress: step / 4.0);
+                    await Task.Delay(order.Count > 20 ? 35 : 140, ct);
+                }
+
+                _controller.SetNodeExecutionState(nodeId, NodeExecutionState.Completed, progress: null);
+            }
+
+            if (order.Count > maxAnimatedNodes)
+            {
+                _controller.RunBatch(() =>
+                {
+                    for (var i = maxAnimatedNodes; i < order.Count; i++)
+                    {
+                        _controller.SetNodeExecutionState(order[i], NodeExecutionState.Completed, progress: null);
+                    }
+                });
+            }
+
+            ShowToast($"Simulación completada ({order.Count} nodos) · Edita un nodo para verlo en estado Stale", isError: false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled by user or scenario switch
+        }
+        finally
+        {
+            _isSimulating = false;
+            _simCts?.Dispose();
+            _simCts = null;
+        }
+    }
+
+    private void StopSimulation()
+    {
+        _simCts?.Cancel();
+        _simCts?.Dispose();
+        _simCts = null;
+        _isSimulating = false;
+    }
+
+    private void ToggleJsonPanel()
+    {
+        _showJsonPanel = !_showJsonPanel;
+        if (_showJsonPanel)
+        {
+            RefreshJsonFromGraph();
+        }
+    }
+
+    private void CloseJsonPanel() => _showJsonPanel = false;
+
+    private void RefreshJsonFromGraph()
+    {
+        _jsonText = _controller.ExportJson(_serializer);
+    }
+
+    private async Task ImportJsonToGraphAsync()
+    {
+        try
+        {
+            StopSimulation();
+            _controller.ImportJson(_jsonText, _serializer, clearHistory: true);
+            ShowToast($"Grafo importado desde JSON ({_controller.Graph.Nodes.Count} nodos, {_controller.Graph.Edges.Count} cables)", isError: false);
+            StateHasChanged();
+            await Task.Yield();
+            if (_canvas is not null)
+            {
+                await _canvas.FitViewAsync(64);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"Error al importar JSON: {ex.Message}", isError: true);
+        }
+    }
+
+    private static FlowGraphSerializer CreateDemoSerializer()
+    {
+        var options = new FlowGraphSerializerOptions();
+        options.NodeTypes
+            .RegisterDataType<DemoNodeData>("trigger")
+            .RegisterDataType<DemoNodeData>("prompt")
+            .RegisterDataType<DemoNodeData>("llm")
+            .RegisterDataType<DemoNodeData>("output")
+            .RegisterDataType<DemoNodeData>("compact");
+        return new FlowGraphSerializer(options);
+    }
+
+    public void Dispose()
+    {
+        StopSimulation();
+    }
+
     private void ShowToast(string message, bool isError)
     {
         _toastMessage = message;
@@ -501,20 +733,33 @@
     private void ToggleTheme() => _theme = _theme == FlowTheme.Dark ? FlowTheme.Light : FlowTheme.Dark;
     private void ToggleSnap() => _snapToGrid = !_snapToGrid;
     private void ToggleDag() => _preventCycles = !_preventCycles;
+    private void ToggleVirtualization() => _enableVirtualization = !_enableVirtualization;
 
-    private sealed class DemoNodeData(
-        string kind,
-        string badge,
-        string title,
-        string configLabel,
-        string config,
-        bool Compact = false)
+    private sealed class DemoNodeData
     {
-        public string Kind { get; set; } = kind;
-        public string Badge { get; set; } = badge;
-        public string Title { get; set; } = title;
-        public string ConfigLabel { get; set; } = configLabel;
-        public string Config { get; set; } = config;
-        public bool Compact { get; } = Compact;
+        public DemoNodeData() { }
+
+        public DemoNodeData(
+            string kind,
+            string badge,
+            string title,
+            string configLabel,
+            string config,
+            bool Compact = false)
+        {
+            Kind = kind;
+            Badge = badge;
+            Title = title;
+            ConfigLabel = configLabel;
+            Config = config;
+            this.Compact = Compact;
+        }
+
+        public string Kind { get; set; } = string.Empty;
+        public string Badge { get; set; } = string.Empty;
+        public string Title { get; set; } = string.Empty;
+        public string ConfigLabel { get; set; } = string.Empty;
+        public string Config { get; set; } = string.Empty;
+        public bool Compact { get; set; }
     }
 }

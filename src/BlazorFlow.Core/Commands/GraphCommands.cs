@@ -172,3 +172,42 @@ public sealed class DeleteElementsCommand : IFlowCommand
         }
     }
 }
+
+public sealed class UpdateNodeDataCommand<TData> : INodeDataCommand
+{
+    private readonly string _nodeId;
+    private readonly TData _oldData;
+    private readonly TData _newData;
+    private readonly string[] _affectedNodeIds;
+
+    public string Description { get; }
+    public IReadOnlyList<string> AffectedNodeIds => _affectedNodeIds;
+
+    public UpdateNodeDataCommand(string nodeId, TData oldData, TData newData, string? description = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(nodeId);
+        _nodeId = nodeId;
+        _oldData = oldData;
+        _newData = newData;
+        _affectedNodeIds = [nodeId];
+        Description = description ?? $"Update data on node '{nodeId}'";
+    }
+
+    public void Execute(FlowGraph graph)
+    {
+        if (graph.TryGetNode(_nodeId, out var node) && node is NodeModel<TData> typed)
+        {
+            typed.Data = _newData;
+            typed.MarkDirty();
+        }
+    }
+
+    public void Undo(FlowGraph graph)
+    {
+        if (graph.TryGetNode(_nodeId, out var node) && node is NodeModel<TData> typed)
+        {
+            typed.Data = _oldData;
+            typed.MarkDirty();
+        }
+    }
+}

@@ -10,9 +10,12 @@
     <canvas class="bf-canvas" @ref="_canvasRef"></canvas>
 
     <div class="bf-nodes-layer" @ref="_nodesLayerRef">
-        @foreach (var node in EffectiveController.Graph.Nodes)
+        @foreach (var node in GetRenderableNodes())
         {
-            <FlowNodeWrapper @key="node.Id" Node="node" NodeTemplate="NodeTemplate" />
+            <FlowNodeWrapper @key="node.Id"
+                             Node="node"
+                             NodeTemplate="NodeTemplate"
+                             ExternalRenderEpoch="_externalRenderEpoch" />
         }
     </div>
 
@@ -38,10 +41,20 @@
     private BackgroundOptionsDto? _lastBackground;
     private SnapOptionsDto? _lastSnap;
     private ConnectionOptionsDto? _lastConnectionOptions;
+    private VirtualizationOptionsDto? _lastVirtualization;
     private ViewportState? _lastSyncedViewport;
     private ElementReference? _pendingMinimapCanvas;
     private MinimapOptionsDto? _pendingMinimapOptions;
+
+    private readonly List<string> _visibleNodeIds = [];
+    private readonly HashSet<string> _visibleNodeIdSet = new(StringComparer.Ordinal);
+    private bool _hasJsVisibility;
+    private bool _isLodActive;
     private long _lastSyncedVersion = -1;
+    private long _externalRenderEpoch;
+    private bool _skipNextExternalEpochBump;
+    private bool _suppressNextGraphChangedBatchSync;
+    private bool _renderQueued;
     private bool _pendingBatchSync;
     private bool _engineReady;
 
@@ -58,6 +71,10 @@
     [Parameter] public EdgeType DefaultEdgeType { get; set; } = EdgeType.Bezier;
     [Parameter] public double MinZoom { get; set; } = 0.1;
     [Parameter] public double MaxZoom { get; set; } = 4.0;
+    [Parameter] public bool EnableVirtualization { get; set; } = true;
+    [Parameter] public double VirtualizationBuffer { get; set; } = 240;
+    [Parameter] public double LodZoomThreshold { get; set; } = 0.35;
+    [Parameter] public int MaxMountedNodes { get; set; } = 200;
     [Parameter] public string? Class { get; set; }
     [Parameter] public string? Style { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
@@ -69,8 +86,22 @@
     [Parameter] public EventCallback<EdgeModel> OnEdgeConnected { get; set; }
     [Parameter] public EventCallback<ConnectionRejectedArgs> OnConnectionRejected { get; set; }
     [Parameter] public EventCallback<DeleteSelectionArgs> OnElementsDeleted { get; set; }
+    [Parameter] public EventCallback<VisibilityChangedArgs> OnVisibilityChanged { get; set; }
+    [Parameter] public EventCallback<string> OnNodeDataChanged { get; set; }
+    [Parameter] public EventCallback<NodeDataChangedArgs> OnNodeDataUpdated { get; set; }
+    [Parameter] public EventCallback<NodeExecutionStateChangedArgs> OnNodeExecutionStateChanged { get; set; }
 
     public FlowController EffectiveController => _effectiveController ??= Controller ?? new FlowController();
+
+    /// <summary>
+    /// Number of node components currently mounted in the Blazor DOM layer.
+    /// </summary>
+    public int MountedNodeCount { get; private set; }
+
+    /// <summary>
+    /// Indicates whether high-density Canvas Level-of-Detail rendering is currently active instead of DOM nodes.
+    /// </summary>
+    public bool IsLodActive => _isLodActive;
 
     private string ThemeClass => Theme == FlowTheme.Light ? "bf-theme-light" : "bf-theme-dark";
 
@@ -122,6 +153,15 @@
 
     protected override void OnParametersSet()
     {
+        if (_skipNextExternalEpochBump)
+        {
+            _skipNextExternalEpochBump = false;
+        }
+        else
+        {
+            _externalRenderEpoch++;
+        }
+
         var target = Controller ?? _effectiveController ?? new FlowController();
         _effectiveController = target;
 
@@ -133,6 +173,10 @@
             UnsubscribeController(_subscribedController);
             _subscribedController = target;
             SubscribeController(_subscribedController);
+            _hasJsVisibility = false;
+            _isLodActive = false;
+            _visibleNodeIds.Clear();
+            _visibleNodeIdSet.Clear();
             _pendingBatchSync = true;
         }
     }
@@ -148,15 +192,18 @@
             _interop.ClientSelectionChanged += HandleClientSelectionChanged;
             _interop.ClientEdgeConnected += HandleClientEdgeConnected;
             _interop.ClientDeleteSelection += HandleClientDeleteSelection;
+            _interop.ClientVisibleNodesChanged += HandleClientVisibleNodesChanged;
             _interop.ClientUndo += HandleClientUndo;
             _interop.ClientRedo += HandleClientRedo;
 
             var bg = BuildBackgroundOptions();
             var snap = BuildSnapOptions();
             var conn = BuildConnectionOptions();
+            var virt = BuildVirtualizationOptions();
             _lastBackground = bg;
             _lastSnap = snap;
             _lastConnectionOptions = conn;
+            _lastVirtualization = virt;
 
             await _interop.InitializeAsync(
                 _containerRef,
@@ -167,17 +214,24 @@
                 snap,
                 conn,
                 MinZoom,
-                MaxZoom);
+                MaxZoom,
+                virt);
 
             _engineReady = true;
             _pendingBatchSync = false;
             _lastSyncedVersion = EffectiveController.Graph.Version;
             _lastSyncedViewport = EffectiveController.Graph.Viewport;
-            await _interop.ApplyBatchAsync(EffectiveController.CreateSnapshotBatch(includeViewport: true));
+            var initialVisibility = await _interop.ApplyBatchAsync(
+                EffectiveController.CreateSnapshotBatch(includeViewport: true));
 
             if (_pendingMinimapCanvas.HasValue && _pendingMinimapOptions is not null)
             {
                 await _interop.AttachMinimapAsync(_pendingMinimapCanvas.Value, _pendingMinimapOptions);
+            }
+
+            if (initialVisibility is not null)
+            {
+                await ApplyVisibilityResultAsync(initialVisibility, forceCallback: true);
             }
 
             return;
@@ -209,13 +263,30 @@
             await _interop.SetConnectionOptionsAsync(currentConn);
         }
 
+        var currentVirt = BuildVirtualizationOptions();
+        if (currentVirt != _lastVirtualization)
+        {
+            _lastVirtualization = currentVirt;
+            var virtVisibility = await _interop.SetVirtualizationOptionsAsync(currentVirt);
+            if (virtVisibility is not null)
+            {
+                await ApplyVisibilityResultAsync(virtVisibility, forceCallback: true);
+            }
+        }
+
         if (_pendingBatchSync || _lastSyncedVersion != EffectiveController.Graph.Version)
         {
             _pendingBatchSync = false;
             var includeViewport = EffectiveController.Graph.Viewport != _lastSyncedViewport;
             _lastSyncedVersion = EffectiveController.Graph.Version;
             _lastSyncedViewport = EffectiveController.Graph.Viewport;
-            await _interop.ApplyBatchAsync(EffectiveController.CreateSnapshotBatch(includeViewport));
+            var batchVisibility = await _interop.ApplyBatchAsync(
+                EffectiveController.CreateSnapshotBatch(includeViewport));
+
+            if (batchVisibility is not null)
+            {
+                await ApplyVisibilityResultAsync(batchVisibility, forceCallback: true);
+            }
         }
     }
 
@@ -264,6 +335,152 @@
 
     public bool Redo() => EffectiveController.Redo();
 
+    private IReadOnlyList<NodeModel> GetRenderableNodes()
+    {
+        var allNodes = EffectiveController.Graph.Nodes;
+
+        if (!EnableVirtualization)
+        {
+            MountedNodeCount = allNodes.Count;
+            return allNodes;
+        }
+
+        if (!_hasJsVisibility)
+        {
+            var initial = ComputeInitialVisibleNodes(allNodes);
+            MountedNodeCount = initial.Count;
+            return initial;
+        }
+
+        if (_isLodActive || _visibleNodeIds.Count == 0)
+        {
+            MountedNodeCount = 0;
+            return Array.Empty<NodeModel>();
+        }
+
+        var graph = EffectiveController.Graph;
+        var mounted = new List<NodeModel>(_visibleNodeIds.Count);
+        foreach (var id in _visibleNodeIds)
+        {
+            if (graph.TryGetNode(id, out var node) && node is not null)
+            {
+                mounted.Add(node);
+            }
+        }
+
+        MountedNodeCount = mounted.Count;
+        return mounted;
+    }
+
+    private IReadOnlyList<NodeModel> ComputeInitialVisibleNodes(IReadOnlyList<NodeModel> allNodes)
+    {
+        var maxMounted = Math.Max(1, MaxMountedNodes);
+        if (allNodes.Count <= maxMounted)
+        {
+            return allNodes;
+        }
+
+        // Fallback viewport estimate before JS reports exact container dimensions,
+        // preventing first-render DOM floods when booting directly into 1,000+ node graphs.
+        var vp = EffectiveController.Graph.Viewport;
+        var zoom = Math.Max(vp.Zoom, 0.05);
+        var bufferWorld = Math.Max(0, VirtualizationBuffer) / zoom;
+        var minX = -vp.X / zoom - bufferWorld;
+        var minY = -vp.Y / zoom - bufferWorld;
+        var maxX = (1920.0 - vp.X) / zoom + bufferWorld;
+        var maxY = (1080.0 - vp.Y) / zoom + bufferWorld;
+
+        var visible = new List<NodeModel>(Math.Min(allNodes.Count, maxMounted));
+        foreach (var node in allNodes)
+        {
+            if (node.X + node.Width >= minX &&
+                node.X <= maxX &&
+                node.Y + node.Height >= minY &&
+                node.Y <= maxY)
+            {
+                visible.Add(node);
+                if (visible.Count > maxMounted)
+                {
+                    return Array.Empty<NodeModel>();
+                }
+            }
+        }
+
+        var lodMinNodes = Math.Min(80, Math.Max(20, (int)(maxMounted * 0.4)));
+        if (LodZoomThreshold > 0 && visible.Count > lodMinNodes && vp.Zoom < LodZoomThreshold)
+        {
+            return Array.Empty<NodeModel>();
+        }
+
+        return visible;
+    }
+
+    private async Task ApplyVisibilityResultAsync(VisibilityChangedArgs visibility, bool forceCallback)
+    {
+        var changed = UpdateVisibilityState(visibility);
+
+        if (changed)
+        {
+            StateHasChanged();
+        }
+
+        if ((changed || forceCallback) && OnVisibilityChanged.HasDelegate)
+        {
+            _skipNextExternalEpochBump = true;
+            await OnVisibilityChanged.InvokeAsync(visibility);
+        }
+    }
+
+    private bool UpdateVisibilityState(VisibilityChangedArgs visibility)
+    {
+        var hadVisibility = _hasJsVisibility;
+        var lodChanged = _isLodActive != visibility.IsLodActive;
+        var setChanged = !hadVisibility || visibility.NodeIds.Count != _visibleNodeIdSet.Count;
+
+        if (!setChanged)
+        {
+            foreach (var id in visibility.NodeIds)
+            {
+                if (!_visibleNodeIdSet.Contains(id))
+                {
+                    setChanged = true;
+                    break;
+                }
+            }
+        }
+
+        _hasJsVisibility = true;
+        _isLodActive = visibility.IsLodActive;
+
+        if (setChanged || lodChanged)
+        {
+            _visibleNodeIds.Clear();
+            _visibleNodeIdSet.Clear();
+            foreach (var id in visibility.NodeIds)
+            {
+                if (_visibleNodeIdSet.Add(id))
+                {
+                    _visibleNodeIds.Add(id);
+                }
+            }
+            MountedNodeCount = _isLodActive ? 0 : _visibleNodeIds.Count;
+            return true;
+        }
+
+        return false;
+    }
+
+    private void QueueRender()
+    {
+        if (_renderQueued) return;
+        _renderQueued = true;
+        _ = InvokeAsync(() =>
+        {
+            _renderQueued = false;
+            StateHasChanged();
+        });
+    }
+
     private BackgroundOptionsDto BuildBackgroundOptions()
     {
         if (_backgroundOverride is not null)
@@ -285,12 +502,18 @@
     private ConnectionOptionsDto BuildConnectionOptions()
         => new(PreventCycles, DefaultEdgeType.ToString());
 
+    private VirtualizationOptionsDto BuildVirtualizationOptions()
+        => new(EnableVirtualization, VirtualizationBuffer, LodZoomThreshold, MaxMountedNodes);
+
     private void SubscribeController(FlowController controller)
     {
         controller.GraphChanged += HandleGraphChanged;
         controller.EdgeConnected += HandleControllerEdgeConnected;
         controller.ConnectionRejected += HandleControllerConnectionRejected;
         controller.ElementsDeleted += HandleControllerElementsDeleted;
+        controller.NodeDataChanged += HandleControllerNodeDataChanged;
+        controller.NodeDataUpdated += HandleControllerNodeDataUpdated;
+        controller.NodeExecutionStateChanged += HandleControllerNodeExecutionStateChanged;
     }
 
     private void UnsubscribeController(FlowController? controller)
@@ -300,12 +523,18 @@
         controller.EdgeConnected -= HandleControllerEdgeConnected;
         controller.ConnectionRejected -= HandleControllerConnectionRejected;
         controller.ElementsDeleted -= HandleControllerElementsDeleted;
+        controller.NodeDataChanged -= HandleControllerNodeDataChanged;
+        controller.NodeDataUpdated -= HandleControllerNodeDataUpdated;
+        controller.NodeExecutionStateChanged -= HandleControllerNodeExecutionStateChanged;
     }
 
     private void HandleGraphChanged()
     {
-        _pendingBatchSync = true;
-        _ = InvokeAsync(StateHasChanged);
+        if (!_suppressNextGraphChangedBatchSync)
+        {
+            _pendingBatchSync = true;
+        }
+        QueueRender();
     }
 
     private void HandleControllerEdgeConnected(EdgeModel edge)
@@ -332,6 +561,43 @@
         }
     }
 
+    private void HandleControllerNodeDataChanged(string nodeId)
+    {
+        QueueRender();
+        if (OnNodeDataChanged.HasDelegate)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                _skipNextExternalEpochBump = true;
+                await OnNodeDataChanged.InvokeAsync(nodeId);
+            });
+        }
+    }
+
+    private void HandleControllerNodeDataUpdated(NodeDataChangedArgs args)
+    {
+        if (OnNodeDataUpdated.HasDelegate)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                _skipNextExternalEpochBump = true;
+                await OnNodeDataUpdated.InvokeAsync(args);
+            });
+        }
+    }
+
+    private void HandleControllerNodeExecutionStateChanged(NodeExecutionStateChangedArgs args)
+    {
+        if (OnNodeExecutionStateChanged.HasDelegate)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                _skipNextExternalEpochBump = true;
+                await OnNodeExecutionStateChanged.InvokeAsync(args);
+            });
+        }
+    }
+
     private void HandleClientViewportChanged(ViewportState viewport)
     {
         EffectiveController.SetViewport(viewport, fromClient: true);
@@ -340,27 +606,67 @@
 
         if (OnViewportChanged.HasDelegate)
         {
-            _ = InvokeAsync(() => OnViewportChanged.InvokeAsync(viewport));
+            _ = InvokeAsync(async () =>
+            {
+                _skipNextExternalEpochBump = true;
+                await OnViewportChanged.InvokeAsync(viewport);
+            });
         }
+    }
+
+    private void HandleClientVisibleNodesChanged(VisibilityChangedArgs visibility)
+    {
+        _ = InvokeAsync(() => ApplyVisibilityResultAsync(visibility, forceCallback: false));
     }
 
     private void HandleClientNodesMoved(IReadOnlyList<NodeMovedArgs> updates)
     {
-        EffectiveController.ApplyClientNodesMoved(updates);
+        var versionBefore = EffectiveController.Graph.Version;
+        _suppressNextGraphChangedBatchSync = true;
+        try
+        {
+            EffectiveController.ApplyClientNodesMoved(updates);
+        }
+        finally
+        {
+            _suppressNextGraphChangedBatchSync = false;
+        }
+
+        // JS already holds the moved coordinates; avoid pushing a full snapshot back
+        // unless a user NodesMoved listener performed additional domain mutations.
+        if (EffectiveController.Graph.Version == versionBefore + 1)
+        {
+            _lastSyncedVersion = EffectiveController.Graph.Version;
+        }
+        else if (EffectiveController.Graph.Version != versionBefore)
+        {
+            _pendingBatchSync = true;
+        }
+
+        QueueRender();
 
         if (OnNodesMoved.HasDelegate)
         {
-            _ = InvokeAsync(() => OnNodesMoved.InvokeAsync(updates));
+            _ = InvokeAsync(async () =>
+            {
+                _skipNextExternalEpochBump = true;
+                await OnNodesMoved.InvokeAsync(updates);
+            });
         }
     }
 
     private void HandleClientNodesResized(IReadOnlyList<NodeResizedArgs> updates)
     {
         EffectiveController.ApplyClientNodesResized(updates);
+        QueueRender();
 
         if (OnNodesResized.HasDelegate)
         {
-            _ = InvokeAsync(() => OnNodesResized.InvokeAsync(updates));
+            _ = InvokeAsync(async () =>
+            {
+                _skipNextExternalEpochBump = true;
+                await OnNodesResized.InvokeAsync(updates);
+            });
         }
     }
 
@@ -372,10 +678,12 @@
             StateHasChanged();
             if (OnSelectionChanged.HasDelegate)
             {
+                _skipNextExternalEpochBump = true;
                 await OnSelectionChanged.InvokeAsync(selection.NodeIds);
             }
             if (OnElementsSelectionChanged.HasDelegate)
             {
+                _skipNextExternalEpochBump = true;
                 await OnElementsSelectionChanged.InvokeAsync(selection);
             }
         });
@@ -413,6 +721,7 @@
             _interop.ClientSelectionChanged -= HandleClientSelectionChanged;
             _interop.ClientEdgeConnected -= HandleClientEdgeConnected;
             _interop.ClientDeleteSelection -= HandleClientDeleteSelection;
+            _interop.ClientVisibleNodesChanged -= HandleClientVisibleNodesChanged;
             _interop.ClientUndo -= HandleClientUndo;
             _interop.ClientRedo -= HandleClientRedo;
             await _interop.DisposeAsync();

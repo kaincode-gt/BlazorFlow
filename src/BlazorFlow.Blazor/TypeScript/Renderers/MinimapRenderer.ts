@@ -1,4 +1,10 @@
-import type { MinimapOptions, NodeSnapshot, Rect, Viewport } from "../Types";
+import type {
+  MinimapOptions,
+  NodeExecutionState,
+  NodeSnapshot,
+  Rect,
+  Viewport,
+} from "../Types";
 
 export type MinimapNavigateHandler = (worldX: number, worldY: number, isFinal: boolean) => void;
 
@@ -136,9 +142,10 @@ export class MinimapRenderer {
       const w = Math.max(2.5, node.width * scale);
       const h = Math.max(2, node.height * scale);
 
+      const execColor = getMinimapExecutionColor(node.executionState);
       ctx.fillStyle = node.isSelected
         ? this.options.selectedNodeColor
-        : this.options.nodeColor;
+        : execColor ?? this.options.nodeColor;
       ctx.beginPath();
       ctx.roundRect(x, y, w, h, Math.min(2.5, h * 0.35));
       ctx.fill();
@@ -216,5 +223,22 @@ export class MinimapRenderer {
     const worldX = this.lastWorldBounds.minX + (localX - this.lastOffsetX) / this.lastScale;
     const worldY = this.lastWorldBounds.minY + (localY - this.lastOffsetY) / this.lastScale;
     this.onNavigate(worldX, worldY, isFinal);
+  }
+}
+
+function getMinimapExecutionColor(state: NodeExecutionState | undefined): string | null {
+  switch (state) {
+    case "Queued":
+      return "#818cf8";
+    case "Running":
+      return "#38bdf8";
+    case "Completed":
+      return "#10b981";
+    case "Error":
+      return "#f43f5e";
+    case "Stale":
+      return "#f59e0b";
+    default:
+      return null;
   }
 }

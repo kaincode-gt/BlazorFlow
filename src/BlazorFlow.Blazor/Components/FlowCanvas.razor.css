@@ -25,6 +25,11 @@
     --bf-handle-input-border: #94a3b8;
     --bf-handle-output-bg: #0284c7;
     --bf-handle-output-border: #7dd3fc;
+    --bf-state-queued: #818cf8;
+    --bf-state-running: #38bdf8;
+    --bf-state-completed: #10b981;
+    --bf-state-error: #f43f5e;
+    --bf-state-stale: #f59e0b;
 }
 
 .bf-viewport.bf-theme-light {
@@ -42,6 +47,11 @@
     --bf-handle-input-border: #64748b;
     --bf-handle-output-bg: #0284c7;
     --bf-handle-output-border: #38bdf8;
+    --bf-state-queued: #6366f1;
+    --bf-state-running: #0284c7;
+    --bf-state-completed: #059669;
+    --bf-state-error: #e11d48;
+    --bf-state-stale: #d97706;
 }
 
 .bf-viewport.bf-space-pan {

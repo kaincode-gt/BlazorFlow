@@ -21,6 +21,7 @@ public sealed class FlowJsInterop : IAsyncDisposable
     public event Action<SelectionChangedArgs>? ClientSelectionChanged;
     public event Action<ConnectionArgs>? ClientEdgeConnected;
     public event Action<DeleteSelectionArgs>? ClientDeleteSelection;
+    public event Action<VisibilityChangedArgs>? ClientVisibleNodesChanged;
     public event Action? ClientUndo;
     public event Action? ClientRedo;
 
@@ -40,7 +41,8 @@ public sealed class FlowJsInterop : IAsyncDisposable
         SnapOptionsDto snap,
         ConnectionOptionsDto connection,
         double minZoom = 0.1,
-        double maxZoom = 4.0)
+        double maxZoom = 4.0,
+        VirtualizationOptionsDto? virtualization = null)
     {
         if (_isDisposed)
         {
@@ -56,6 +58,7 @@ public sealed class FlowJsInterop : IAsyncDisposable
             background,
             snap,
             connection,
+            virtualization = virtualization ?? new VirtualizationOptionsDto(true, 240, 0.35, 200),
             minZoom,
             maxZoom
         };
@@ -72,11 +75,18 @@ public sealed class FlowJsInterop : IAsyncDisposable
         _isInitialized = true;
     }
 
-    public async ValueTask ApplyBatchAsync(GraphBatchDto batch)
+    public async ValueTask<VisibilityChangedArgs?> ApplyBatchAsync(GraphBatchDto batch)
     {
-        if (!_isInitialized || _isDisposed) return;
+        if (!_isInitialized || _isDisposed) return null;
         var module = await _moduleTask.Value;
-        await module.InvokeVoidAsync("applyBatch", _engineId, batch);
+        return await module.InvokeAsync<VisibilityChangedArgs?>("applyBatch", _engineId, batch);
+    }
+
+    public async ValueTask<VisibilityChangedArgs?> SetVirtualizationOptionsAsync(VirtualizationOptionsDto virtualization)
+    {
+        if (!_isInitialized || _isDisposed) return null;
+        var module = await _moduleTask.Value;
+        return await module.InvokeAsync<VisibilityChangedArgs?>("setVirtualizationOptions", _engineId, virtualization);
     }
 
     public async ValueTask SetViewportAsync(ViewportState viewport)
@@ -192,6 +202,13 @@ public sealed class FlowJsInterop : IAsyncDisposable
     {
         if (_isDisposed) return;
         ClientDeleteSelection?.Invoke(args);
+    }
+
+    [JSInvokable]
+    public void OnClientVisibleNodesChanged(VisibilityChangedArgs visibility)
+    {
+        if (_isDisposed) return;
+        ClientVisibleNodesChanged?.Invoke(visibility);
     }
 
     [JSInvokable]

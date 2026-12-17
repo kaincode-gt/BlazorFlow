@@ -41,6 +41,15 @@ public sealed class CommandHistory
     {
         ArgumentNullException.ThrowIfNull(command);
 
+        if (_undoStack.Last is not null &&
+            _undoStack.Last.Value is IMergeableFlowCommand mergeable &&
+            mergeable.TryMergeWith(command))
+        {
+            _redoStack.Clear();
+            Changed?.Invoke();
+            return;
+        }
+
         _undoStack.AddLast(command);
         while (_undoStack.Count > MaxDepth)
         {

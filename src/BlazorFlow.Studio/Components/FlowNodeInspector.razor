@@ -1,0 +1,393 @@
+@using System.Globalization
+@implements IDisposable
+
+<aside class="bfs-inspector @Class" style="@Style">
+    <header class="bfs-inspector-header">
+        <div class="bfs-inspector-title">@Title</div>
+        @if (_selectedNodes.Count == 1)
+        {
+            var single = _selectedNodes[0];
+            <span class="bfs-type-pill">@single.Type</span>
+        }
+    </header>
+
+    <div class="bfs-inspector-content bf-nowheel">
+        @if (_selectedNodes.Count == 0)
+        {
+            if (EmptyContent is not null)
+            {
+                @EmptyContent
+            }
+            else
+            {
+                <div class="bfs-empty">
+                    Selecciona un nodo en el lienzo para inspeccionar y editar sus propiedades.
+                </div>
+            }
+        }
+        else if (_selectedNodes.Count > 1)
+        {
+            <div class="bfs-multi">
+                <strong>@_selectedNodes.Count nodos seleccionados</strong>
+                <p>Selecciona un único nodo para editar sus propiedades detalladas.</p>
+            </div>
+        }
+        else
+        {
+            var node = _selectedNodes[0];
+            var target = FlowPropertyInspector.GetInspectableTarget(node);
+            var properties = FlowPropertyInspector.GetProperties(node);
+
+            <section class="bfs-meta-card">
+                <div class="bfs-meta-row">
+                    <span>ID</span>
+                    <code>@node.Id</code>
+                </div>
+                <div class="bfs-meta-row">
+                    <span>Posición</span>
+                    <span>(@node.X.ToString("0", CultureInfo.InvariantCulture), @node.Y.ToString("0", CultureInfo.InvariantCulture))</span>
+                </div>
+                <div class="bfs-meta-row">
+                    <span>Estado</span>
+                    <span class="bfs-state-tag bfs-state-@node.ExecutionState.ToString().ToLowerInvariant()">@node.ExecutionState</span>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(node.ExecutionMessage))
+                {
+                    <div class="bfs-exec-msg">@node.ExecutionMessage</div>
+                }
+            </section>
+
+            @if (target is null || properties.Count == 0)
+            {
+                <div class="bfs-empty">Este nodo no expone propiedades editables.</div>
+            }
+            else
+            {
+                @foreach (var group in properties.GroupBy(p => p.Group))
+                {
+                    <section class="bfs-prop-group">
+                        <div class="bfs-group-title">@group.Key</div>
+                        @foreach (var prop in group)
+                        {
+                            var currentValue = prop.GetValue(target);
+                            <div class="bfs-prop-field">
+                                <label class="bfs-prop-label" title="@prop.Description">
+                                    <span>@prop.DisplayName</span>
+                                </label>
+
+                                @if (EditorRegistry is not null && EditorRegistry.TryResolve(prop, out var customTemplate) && customTemplate is not null)
+                                {
+                                    var ctx = new PropertyEditorContext(
+                                        Controller!,
+                                        node,
+                                        prop,
+                                        currentValue,
+                                        (val, coalesce) => ApplyChange(node, prop, val, coalesce));
+                                    @customTemplate(ctx)
+                                }
+                                else if (prop.PropertyType == typeof(FlowColor))
+                                {
+                                    var colorVal = currentValue is FlowColor fc ? fc : FlowColor.AccentBlue;
+                                    var showAlpha = target is ColorInputData cid ? cid.ShowAlpha : true;
+                                    <FlowColorPicker Value="colorVal"
+                                                     ShowAlpha="showAlpha"
+                                                     ReadOnly="prop.ReadOnly"
+                                                     OnColorChanged="args => ApplyChange(node, prop, args.Color, args.Coalesce)" />
+                                }
+                                else if (prop.PropertyType == typeof(BezierCurve))
+                                {
+                                    var curveVal = currentValue is BezierCurve bc ? bc : BezierCurve.EaseInOut;
+                                    <FlowBezierCurveEditor Value="curveVal"
+                                                           ReadOnly="prop.ReadOnly"
+                                                           OnCurveChanged="args => ApplyChange(node, prop, args.Curve, args.Coalesce)" />
+                                }
+                                else if (prop.PropertyType == typeof(bool))
+                                {
+                                    var boolVal = currentValue is bool b && b;
+                                    <label class="bfs-switch">
+                                        <input type="checkbox"
+                                               checked="@boolVal"
+                                               disabled="@prop.ReadOnly"
+                                               @onchange="e => ApplyChange(node, prop, e.Value is bool next && next, coalesce: false)" />
+                                        <span>@(boolVal ? "Activado" : "Desactivado")</span>
+                                    </label>
+                                }
+                                else if (prop.PropertyType.IsEnum)
+                                {
+                                    var enumNames = Enum.GetNames(prop.PropertyType);
+                                    var currentName = currentValue?.ToString() ?? string.Empty;
+                                    <select class="bfs-control"
+                                            value="@currentName"
+                                            disabled="@prop.ReadOnly"
+                                            @onchange="e => ApplyEnumChange(node, prop, e.Value?.ToString())">
+                                        @foreach (var name in enumNames)
+                                        {
+                                            <option value="@name">@name</option>
+                                        }
+                                    </select>
+                                }
+                                else if (TryGetSelectOptions(prop, target, out var selectOptions))
+                                {
+                                    var strVal = currentValue?.ToString() ?? string.Empty;
+                                    <select class="bfs-control"
+                                            value="@strVal"
+                                            disabled="@prop.ReadOnly"
+                                            @onchange="e => ApplyChange(node, prop, e.Value?.ToString() ?? string.Empty, coalesce: false)">
+                                        @foreach (var opt in selectOptions)
+                                        {
+                                            <option value="@opt">@opt</option>
+                                        }
+                                    </select>
+                                }
+                                else if (IsNumericType(prop.PropertyType))
+                                {
+                                    var numVal = Convert.ToDouble(currentValue ?? 0.0, CultureInfo.InvariantCulture);
+                                    var (minVal, maxVal, stepVal, showSlider) = ResolveNumericBounds(prop, target);
+
+                                    <div class="bfs-numeric-editor">
+                                        <input type="number"
+                                               class="bfs-control"
+                                               min="@FormatOpt(minVal)"
+                                               max="@FormatOpt(maxVal)"
+                                               step="@FormatOpt(stepVal)"
+                                               disabled="@prop.ReadOnly"
+                                               value="@numVal.ToString("0.####", CultureInfo.InvariantCulture)"
+                                               @onchange="e => ApplyNumericChange(node, prop, e.Value, minVal, maxVal, coalesce: false)" />
+                                        @if (showSlider && minVal.HasValue && maxVal.HasValue)
+                                        {
+                                            <input type="range"
+                                                   class="bfs-slider"
+                                                   min="@minVal.Value.ToString("0.####", CultureInfo.InvariantCulture)"
+                                                   max="@maxVal.Value.ToString("0.####", CultureInfo.InvariantCulture)"
+                                                   step="@(stepVal ?? 0.01).ToString("0.####", CultureInfo.InvariantCulture)"
+                                                   disabled="@prop.ReadOnly"
+                                                   value="@numVal.ToString("0.####", CultureInfo.InvariantCulture)"
+                                                   @oninput="e => ApplyNumericChange(node, prop, e.Value, minVal, maxVal, coalesce: true)" />
+                                        }
+                                    </div>
+                                }
+                                else if (prop.PropertyType == typeof(string))
+                                {
+                                    var strVal = currentValue?.ToString() ?? string.Empty;
+                                    var useMultiline = prop.Multiline || (target is TextInputData tid && prop.Name == nameof(TextInputData.Value) && tid.Multiline);
+                                    if (useMultiline)
+                                    {
+                                        <textarea rows="3"
+                                                  class="bfs-control bfs-textarea"
+                                                  disabled="@prop.ReadOnly"
+                                                  value="@strVal"
+                                                  @oninput="e => ApplyChange(node, prop, e.Value?.ToString() ?? string.Empty, coalesce: true)"></textarea>
+                                    }
+                                    else
+                                    {
+                                        <input type="text"
+                                               class="bfs-control"
+                                               disabled="@prop.ReadOnly"
+                                               value="@strVal"
+                                               @oninput="e => ApplyChange(node, prop, e.Value?.ToString() ?? string.Empty, coalesce: true)" />
+                                    }
+                                }
+                                else
+                                {
+                                    <div class="bfs-readonly-val">@(currentValue?.ToString() ?? "null")</div>
+                                }
+                            </div>
+                        }
+                    </section>
+                }
+            }
+        }
+    </div>
+</aside>
+
+@code {
+    private FlowController? _subscribed;
+    private readonly List<NodeModel> _selectedNodes = [];
+
+    [Parameter, EditorRequired] public FlowController? Controller { get; set; }
+    [Parameter] public PropertyEditorRegistry? EditorRegistry { get; set; }
+    [Parameter] public string Title { get; set; } = "Inspector";
+    [Parameter] public bool RecordHistory { get; set; } = true;
+    [Parameter] public RenderFragment? EmptyContent { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public string? Style { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (!ReferenceEquals(_subscribed, Controller))
+        {
+            Unsubscribe(_subscribed);
+            _subscribed = Controller;
+            Subscribe(_subscribed);
+            RefreshSelection();
+        }
+    }
+
+    private void Subscribe(FlowController? controller)
+    {
+        if (controller is null) return;
+        controller.SelectionChanged += HandleSelectionChanged;
+        controller.NodeDataChanged += HandleNodeDataChanged;
+        controller.GraphChanged += HandleGraphChanged;
+        controller.NodeExecutionStateChanged += HandleExecutionStateChanged;
+    }
+
+    private void Unsubscribe(FlowController? controller)
+    {
+        if (controller is null) return;
+        controller.SelectionChanged -= HandleSelectionChanged;
+        controller.NodeDataChanged -= HandleNodeDataChanged;
+        controller.GraphChanged -= HandleGraphChanged;
+        controller.NodeExecutionStateChanged -= HandleExecutionStateChanged;
+    }
+
+    private void HandleSelectionChanged(IReadOnlyList<string> selectedIds)
+    {
+        RefreshSelection();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void HandleNodeDataChanged(string nodeId)
+    {
+        if (_selectedNodes.Any(n => string.Equals(n.Id, nodeId, StringComparison.Ordinal)))
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void HandleGraphChanged()
+    {
+        RefreshSelection();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void HandleExecutionStateChanged(BlazorFlow.Core.Serialization.NodeExecutionStateChangedArgs args)
+    {
+        if (_selectedNodes.Any(n => string.Equals(n.Id, args.NodeId, StringComparison.Ordinal)))
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void RefreshSelection()
+    {
+        _selectedNodes.Clear();
+        if (_subscribed is null) return;
+
+        foreach (var node in _subscribed.Graph.Nodes)
+        {
+            if (node.IsSelected)
+            {
+                _selectedNodes.Add(node);
+            }
+        }
+    }
+
+    private void ApplyChange(NodeModel node, FlowPropertyDescriptor prop, object? value, bool coalesce)
+    {
+        if (Controller is null) return;
+        FlowPropertyInspector.ApplyPropertyChange(
+            Controller,
+            node,
+            prop,
+            value,
+            coalesce: coalesce,
+            recordHistory: RecordHistory);
+    }
+
+    private void ApplyEnumChange(NodeModel node, FlowPropertyDescriptor prop, string? raw)
+    {
+        if (!string.IsNullOrWhiteSpace(raw) && Enum.TryParse(prop.PropertyType, raw, ignoreCase: true, out var parsed))
+        {
+            ApplyChange(node, prop, parsed, coalesce: false);
+        }
+    }
+
+    private void ApplyNumericChange(
+        NodeModel node,
+        FlowPropertyDescriptor prop,
+        object? raw,
+        double? minVal,
+        double? maxVal,
+        bool coalesce)
+    {
+        if (!double.TryParse(raw?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
+        {
+            return;
+        }
+
+        if (minVal.HasValue && maxVal.HasValue)
+        {
+            var lo = Math.Min(minVal.Value, maxVal.Value);
+            var hi = Math.Max(minVal.Value, maxVal.Value);
+            parsed = Math.Clamp(parsed, lo, hi);
+        }
+        else if (minVal.HasValue)
+        {
+            parsed = Math.Max(parsed, minVal.Value);
+        }
+        else if (maxVal.HasValue)
+        {
+            parsed = Math.Min(parsed, maxVal.Value);
+        }
+
+        object converted = prop.PropertyType switch
+        {
+            Type t when t == typeof(int) => (int)Math.Round(parsed),
+            Type t when t == typeof(long) => (long)Math.Round(parsed),
+            Type t when t == typeof(float) => (float)parsed,
+            Type t when t == typeof(decimal) => (decimal)parsed,
+            _ => parsed
+        };
+
+        ApplyChange(node, prop, converted, coalesce);
+    }
+
+    private static bool TryGetSelectOptions(
+        FlowPropertyDescriptor prop,
+        object target,
+        out IReadOnlyList<string> options)
+    {
+        if (prop.Options is { Count: > 0 })
+        {
+            options = prop.Options;
+            return true;
+        }
+
+        if (target is SelectInputData selectData && prop.Name == nameof(SelectInputData.Value))
+        {
+            options = selectData.Options;
+            return true;
+        }
+
+        options = Array.Empty<string>();
+        return false;
+    }
+
+    private static (double? Min, double? Max, double? Step, bool ShowSlider) ResolveNumericBounds(
+        FlowPropertyDescriptor prop,
+        object target)
+    {
+        if (target is NumberInputData numData && prop.Name == nameof(NumberInputData.Value))
+        {
+            var step = numData.IsInteger ? 1.0 : Math.Max(0.0001, numData.Step);
+            return (Math.Min(numData.Min, numData.Max), Math.Max(numData.Min, numData.Max), step, numData.UseSlider);
+        }
+
+        var isInt = prop.PropertyType == typeof(int) || prop.PropertyType == typeof(long);
+        var defaultStep = prop.Step ?? (isInt ? 1.0 : 0.01);
+        var showSlider = (prop.UseSlider || (prop.Min.HasValue && prop.Max.HasValue)) && prop.Min.HasValue && prop.Max.HasValue;
+        return (prop.Min, prop.Max, defaultStep, showSlider);
+    }
+
+    private static bool IsNumericType(Type t)
+        => t == typeof(int) || t == typeof(long) || t == typeof(float) || t == typeof(double) || t == typeof(decimal);
+
+    private static string? FormatOpt(double? v)
+        => v?.ToString("0.####", CultureInfo.InvariantCulture);
+
+    public void Dispose()
+    {
+        Unsubscribe(_subscribed);
+    }
+}

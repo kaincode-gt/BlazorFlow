@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <PackageId>BlazorFlow.Studio</PackageId>
+    <Description>Optional UI Studio kit for BlazorFlow (.NET 8+): standard input nodes (number/slider, text, boolean, select, Color Picker, Bézier curve editor), FlowNodeInspector with [FlowProperty] &amp; Undo/Redo coalescing, and FlowNodePalette.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <SupportedPlatform Include="browser" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="8.0.34" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BlazorFlow.Core\BlazorFlow.Core.csproj" />
+    <ProjectReference Include="..\BlazorFlow.Blazor\BlazorFlow.Blazor.csproj" />
+    <ProjectReference Include="..\BlazorFlow.Execution\BlazorFlow.Execution.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

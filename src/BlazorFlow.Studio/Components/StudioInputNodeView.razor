@@ -1,0 +1,185 @@
+@using System.Globalization
+
+<div class="bfs-input-node @(Node.IsSelected ? "bfs-selected" : null)">
+    <header class="bfs-input-header">
+        <span class="bfs-badge" style="background: @BadgeColor">@BadgeText</span>
+        <span class="bfs-title">@TitleText</span>
+        @if (Node.ExecutionState != NodeExecutionState.Idle)
+        {
+            <span class="bfs-exec-dot bfs-exec-@Node.ExecutionState.ToString().ToLowerInvariant()"
+                  title="@Node.ExecutionState"></span>
+        }
+    </header>
+
+    <div class="bfs-input-body">
+        @if (Node is NodeModel<NumberInputData> numNode)
+        {
+            var lo = Math.Min(numNode.Data.Min, numNode.Data.Max);
+            var hi = Math.Max(numNode.Data.Min, numNode.Data.Max);
+            var step = numNode.Data.IsInteger ? 1.0 : Math.Max(0.0001, numNode.Data.Step);
+            var eff = numNode.Data.GetEffectiveValue();
+
+            <div class="bfs-num-row bf-nodrag">
+                <input type="number"
+                       class="bfs-input bfs-num-box"
+                       min="@Fmt(lo)" max="@Fmt(hi)" step="@Fmt(step)"
+                       value="@Fmt(eff)"
+                       @onchange="e => ApplyNum(numNode, e.Value, coalesce: false)" />
+                @if (!string.IsNullOrWhiteSpace(numNode.Data.Unit))
+                {
+                    <span class="bfs-unit">@numNode.Data.Unit</span>
+                }
+            </div>
+
+            @if (numNode.Data.UseSlider)
+            {
+                <input type="range"
+                       class="bfs-range bf-nodrag"
+                       min="@Fmt(lo)" max="@Fmt(hi)" step="@Fmt(step)"
+                       value="@Fmt(eff)"
+                       @oninput="e => ApplyNum(numNode, e.Value, coalesce: true)" />
+            }
+        }
+        else if (Node is NodeModel<TextInputData> textNode)
+        {
+            if (textNode.Data.Multiline)
+            {
+                <textarea rows="3"
+                          class="bfs-input bfs-textarea bf-nodrag bf-nowheel"
+                          placeholder="@textNode.Data.Placeholder"
+                          value="@textNode.Data.Value"
+                          @oninput="e => ApplyProp(textNode, nameof(TextInputData.Value), e.Value?.ToString() ?? string.Empty, coalesce: true)"></textarea>
+            }
+            else
+            {
+                <input type="text"
+                       class="bfs-input bf-nodrag"
+                       placeholder="@textNode.Data.Placeholder"
+                       value="@textNode.Data.Value"
+                       @oninput="e => ApplyProp(textNode, nameof(TextInputData.Value), e.Value?.ToString() ?? string.Empty, coalesce: true)" />
+            }
+        }
+        else if (Node is NodeModel<BooleanInputData> boolNode)
+        {
+            <button type="button"
+                    class="bfs-toggle-btn bf-nodrag @(boolNode.Data.Value ? "on" : "off")"
+                    @onclick="() => ApplyProp(boolNode, nameof(BooleanInputData.Value), !boolNode.Data.Value, coalesce: false)">
+                <span class="bfs-toggle-knob"></span>
+                <span>@(boolNode.Data.Value ? boolNode.Data.TrueLabel : boolNode.Data.FalseLabel)</span>
+            </button>
+        }
+        else if (Node is NodeModel<SelectInputData> selectNode)
+        {
+            <select class="bfs-input bf-nodrag"
+                    value="@selectNode.Data.Value"
+                    @onchange="e => ApplyProp(selectNode, nameof(SelectInputData.Value), e.Value?.ToString() ?? string.Empty, coalesce: false)">
+                @foreach (var opt in selectNode.Data.Options)
+                {
+                    <option value="@opt">@opt</option>
+                }
+            </select>
+        }
+        else if (Node is NodeModel<ColorInputData> colorNode)
+        {
+            <FlowColorPicker Value="colorNode.Data.Color"
+                             ShowAlpha="colorNode.Data.ShowAlpha"
+                             Compact="true"
+                             OnColorChanged="args => ApplyProp(colorNode, nameof(ColorInputData.Color), args.Color, args.Coalesce)" />
+        }
+        else if (Node is NodeModel<BezierCurveInputData> curveNode)
+        {
+            <FlowBezierCurveEditor Value="curveNode.Data.Curve"
+                                   Compact="true"
+                                   ShowPresets="false"
+                                   ZoomScale="@(Controller?.Graph.Viewport.Zoom ?? 1.0)"
+                                   OnCurveChanged="args => ApplyProp(curveNode, nameof(BezierCurveInputData.Curve), args.Curve, args.Coalesce)" />
+        }
+
+        <div class="bfs-ports-bar">
+            <div class="bfs-ports-left">
+                @foreach (var port in Node.Ports.Where(p => p.Type == PortType.Input))
+                {
+                    <div class="bfs-port-item">
+                        <FlowHandle Port="port" Inline="true" />
+                        <span>@(port.Label ?? port.DataType)</span>
+                    </div>
+                }
+            </div>
+            <div class="bfs-ports-right">
+                @foreach (var port in Node.Ports.Where(p => p.Type == PortType.Output))
+                {
+                    <div class="bfs-port-item">
+                        <span>@(port.Label ?? port.DataType)</span>
+                        <FlowHandle Port="port" Inline="true" />
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public NodeModel Node { get; set; } = default!;
+    [Parameter] public FlowController? Controller { get; set; }
+
+    private string TitleText => Node.UntypedData is IStudioNodeData d && !string.IsNullOrWhiteSpace(d.Title)
+        ? d.Title
+        : Node.Type;
+
+    private string BadgeText => Node.Type switch
+    {
+        StudioNodeTypes.Number => "NUM",
+        StudioNodeTypes.Text => "TXT",
+        StudioNodeTypes.Boolean => "BOOL",
+        StudioNodeTypes.Select => "ENUM",
+        StudioNodeTypes.Color => "CLR",
+        StudioNodeTypes.BezierCurve => "CRV",
+        _ => "IN"
+    };
+
+    private string BadgeColor => Node.Type switch
+    {
+        StudioNodeTypes.Number => "#0284c7",
+        StudioNodeTypes.Text => "#6366f1",
+        StudioNodeTypes.Boolean => "#059669",
+        StudioNodeTypes.Select => "#d97706",
+        StudioNodeTypes.Color => "#db2777",
+        StudioNodeTypes.BezierCurve => "#9333ea",
+        _ => "#475569"
+    };
+
+    private void ApplyNum(NodeModel<NumberInputData> node, object? raw, bool coalesce)
+    {
+        if (!double.TryParse(raw?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
+        {
+            return;
+        }
+
+        var lo = Math.Min(node.Data.Min, node.Data.Max);
+        var hi = Math.Max(node.Data.Min, node.Data.Max);
+        var clamped = Math.Clamp(parsed, lo, hi);
+        if (node.Data.IsInteger) clamped = Math.Round(clamped);
+
+        ApplyProp(node, nameof(NumberInputData.Value), clamped, coalesce);
+    }
+
+    private void ApplyProp(NodeModel node, string propName, object? value, bool coalesce)
+    {
+        if (Controller is not null)
+        {
+            FlowPropertyInspector.ApplyPropertyChange(Controller, node, propName, value, coalesce: coalesce);
+            return;
+        }
+
+        var descriptor = FlowPropertyInspector.GetProperties(node)
+            .FirstOrDefault(p => string.Equals(p.Name, propName, StringComparison.Ordinal));
+        var target = FlowPropertyInspector.GetInspectableTarget(node);
+        if (descriptor is not null && target is not null)
+        {
+            descriptor.SetValue(target, value);
+            node.MarkDirty();
+        }
+    }
+
+    private static string Fmt(double v) => v.ToString("0.####", CultureInfo.InvariantCulture);
+}

@@ -1,0 +1,119 @@
+<aside class="bfs-palette @Class" style="@Style">
+    <header class="bfs-palette-header">
+        <div class="bfs-palette-title">@Title</div>
+        <input type="search"
+               class="bfs-search"
+               placeholder="@SearchPlaceholder"
+               @bind="_query"
+               @bind:event="oninput" />
+
+        @if (EffectiveCatalog.Categories.Count > 1)
+        {
+            <div class="bfs-categories">
+                <button type="button"
+                        class="bfs-cat-pill @(_selectedCategory is null ? "active" : null)"
+                        @onclick="() => _selectedCategory = null">
+                    Todos
+                </button>
+                @foreach (var cat in EffectiveCatalog.Categories)
+                {
+                    <button type="button"
+                            class="bfs-cat-pill @(string.Equals(_selectedCategory, cat, StringComparison.OrdinalIgnoreCase) ? "active" : null)"
+                            @onclick="() => _selectedCategory = cat">
+                        @cat
+                    </button>
+                }
+            </div>
+        }
+    </header>
+
+    <div class="bfs-palette-list bf-nowheel">
+        @{
+            var matches = EffectiveCatalog.Search(_query, _selectedCategory);
+        }
+
+        @if (matches.Count == 0)
+        {
+            <div class="bfs-palette-empty">Sin nodos que coincidan con "@_query".</div>
+        }
+        else
+        {
+            @foreach (var group in matches.GroupBy(d => d.Category))
+            {
+                <div class="bfs-palette-group">
+                    <div class="bfs-palette-group-label">@group.Key</div>
+                    @foreach (var item in group)
+                    {
+                        <button type="button"
+                                class="bfs-palette-item"
+                                draggable="true"
+                                @onclick="() => HandleAddAsync(item)"
+                                @ondragstart="() => HandleDragStartAsync(item)">
+                            <span class="bfs-item-badge" style="background: @item.AccentColor">@item.Badge</span>
+                            <span class="bfs-item-info">
+                                <span class="bfs-item-title">@item.Title</span>
+                                @if (!string.IsNullOrWhiteSpace(item.Description))
+                                {
+                                    <span class="bfs-item-desc">@item.Description</span>
+                                }
+                            </span>
+                            <span class="bfs-item-add" aria-hidden="true">+</span>
+                        </button>
+                    }
+                </div>
+            }
+        }
+    </div>
+</aside>
+
+@code {
+    private static readonly FlowNodeCatalog DefaultCatalog = FlowNodeCatalog.CreateWithStudioDefaults();
+
+    private string _query = string.Empty;
+    private string? _selectedCategory;
+    private int _spawnCounter;
+
+    [Parameter] public FlowNodeCatalog? Catalog { get; set; }
+    [Parameter] public FlowController? Controller { get; set; }
+    [Parameter] public string Title { get; set; } = "Paleta de Nodos";
+    [Parameter] public string SearchPlaceholder { get; set; } = "Buscar nodos...";
+    [Parameter] public EventCallback<FlowNodeDescriptor> OnNodeSelected { get; set; }
+    [Parameter] public EventCallback<NodeModel> OnNodeAdded { get; set; }
+    [Parameter] public EventCallback<FlowNodeDescriptor> OnNodeDragStart { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public string? Style { get; set; }
+
+    private FlowNodeCatalog EffectiveCatalog => Catalog ?? DefaultCatalog;
+
+    private async Task HandleAddAsync(FlowNodeDescriptor descriptor)
+    {
+        if (OnNodeSelected.HasDelegate)
+        {
+            await OnNodeSelected.InvokeAsync(descriptor);
+            return;
+        }
+
+        if (Controller is not null)
+        {
+            var vp = Controller.Graph.Viewport;
+            var zoom = Math.Max(0.1, vp.Zoom);
+            var step = _spawnCounter++ % 8;
+            var worldX = Math.Round((-vp.X + 260 + step * 28) / zoom / 16.0) * 16.0;
+            var worldY = Math.Round((-vp.Y + 140 + step * 24) / zoom / 16.0) * 16.0;
+
+            var node = descriptor.Factory(worldX, worldY);
+            Controller.AddNode(node, recordHistory: true);
+            Controller.SelectNodes([node.Id]);
+
+            if (OnNodeAdded.HasDelegate)
+            {
+                await OnNodeAdded.InvokeAsync(node);
+            }
+        }
+    }
+
+    private Task HandleDragStartAsync(FlowNodeDescriptor descriptor)
+        => OnNodeDragStart.HasDelegate
+            ? OnNodeDragStart.InvokeAsync(descriptor)
+            : Task.CompletedTask;
+}

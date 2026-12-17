@@ -1,0 +1,107 @@
+.bfs-curve-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+    font-family: system-ui, -apple-system, sans-serif;
+}
+
+.bfs-curve-stage {
+    border-radius: 8px;
+    background: var(--bf-bg, #0f172a);
+    border: 1px solid var(--bf-border, rgba(148, 163, 184, 0.28));
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow: hidden;
+    touch-action: none;
+}
+
+.bfs-curve-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    user-select: none;
+}
+
+.bfs-curve-grid {
+    stroke: var(--bf-border, rgba(148, 163, 184, 0.16));
+    stroke-width: 1;
+}
+
+.bfs-curve-diag {
+    stroke: var(--bf-border, rgba(148, 163, 184, 0.3));
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+}
+
+.bfs-curve-tangent {
+    stroke: rgba(168, 85, 247, 0.6);
+    stroke-width: 1.25;
+}
+
+.bfs-curve-path {
+    fill: none;
+    stroke: var(--bf-accent, #38bdf8);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+}
+
+.bfs-curve-anchor {
+    fill: var(--bf-text-muted, #94a3b8);
+}
+
+.bfs-curve-handle {
+    cursor: grab;
+    stroke: #ffffff;
+    stroke-width: 1.5;
+    transition: r 80ms ease;
+}
+
+.bfs-curve-handle-p1 {
+    fill: #a855f7;
+}
+
+.bfs-curve-handle-p2 {
+    fill: #ec4899;
+}
+
+.bfs-curve-handle.dragging {
+    cursor: grabbing;
+}
+
+.bfs-curve-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.bfs-preset-btn {
+    border: 1px solid var(--bf-border, rgba(148, 163, 184, 0.25));
+    background: transparent;
+    color: var(--bf-text-muted, #94a3b8);
+    border-radius: 5px;
+    padding: 2px 6px;
+    font-size: 0.65rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.bfs-preset-btn:hover {
+    color: var(--bf-text, #f1f5f9);
+    border-color: var(--bf-accent, #38bdf8);
+}
+
+.bfs-preset-btn.active {
+    background: rgba(56, 189, 248, 0.18);
+    border-color: var(--bf-accent, #38bdf8);
+    color: var(--bf-accent, #38bdf8);
+}
+
+.bfs-curve-readout {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.66rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--bf-text-muted, #94a3b8);
+}

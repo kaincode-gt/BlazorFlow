@@ -1,0 +1,164 @@
+@using System.Globalization
+
+<div class="bfs-curve-editor bf-nodrag @(Compact ? "bfs-curve-compact" : null)">
+    <div class="bfs-curve-stage"
+         @onpointermove="HandlePointerMove"
+         @onpointerup="HandlePointerUp"
+         @onpointerleave="HandlePointerUp">
+        <svg class="bfs-curve-svg"
+             viewBox="0 0 @Format(SvgWidth) @Format(SvgHeight)"
+             width="@SvgWidth"
+             height="@SvgHeight">
+            <!-- Subtle 4x4 grid -->
+            @for (var i = 0; i <= 4; i++)
+            {
+                var gx = Pad + InnerWidth * (i / 4.0);
+                var gy = Pad + InnerHeight * (i / 4.0);
+                <line x1="@Format(gx)" y1="@Format(Pad)" x2="@Format(gx)" y2="@Format(Pad + InnerHeight)" class="bfs-curve-grid" />
+                <line x1="@Format(Pad)" y1="@Format(gy)" x2="@Format(Pad + InnerWidth)" y2="@Format(gy)" class="bfs-curve-grid" />
+            }
+
+            <!-- Linear reference diagonal -->
+            <line x1="@Format(MapX(0))" y1="@Format(MapY(0))"
+                  x2="@Format(MapX(1))" y2="@Format(MapY(1))"
+                  class="bfs-curve-diag" />
+
+            <!-- Tangent arms -->
+            <line x1="@Format(MapX(0))" y1="@Format(MapY(Value.StartY))"
+                  x2="@Format(MapX(Value.X1))" y2="@Format(MapY(Value.Y1))"
+                  class="bfs-curve-tangent" />
+            <line x1="@Format(MapX(1))" y1="@Format(MapY(Value.EndY))"
+                  x2="@Format(MapX(Value.X2))" y2="@Format(MapY(Value.Y2))"
+                  class="bfs-curve-tangent" />
+
+            <!-- Main cubic Bezier path -->
+            <path d="@Value.ToSvgPath(SvgWidth, SvgHeight, Pad)" class="bfs-curve-path" />
+
+            <!-- Endpoints -->
+            <circle cx="@Format(MapX(0))" cy="@Format(MapY(Value.StartY))" r="4" class="bfs-curve-anchor" />
+            <circle cx="@Format(MapX(1))" cy="@Format(MapY(Value.EndY))" r="4" class="bfs-curve-anchor" />
+
+            <!-- Interactive control handles -->
+            <circle cx="@Format(MapX(Value.X1))"
+                    cy="@Format(MapY(Value.Y1))"
+                    r="@(_activeHandle == 1 ? 7 : 5.5)"
+                    class="bfs-curve-handle bfs-curve-handle-p1 @(_activeHandle == 1 ? "dragging" : null)"
+                    @onpointerdown="e => BeginDrag(1, e)"
+                    @onpointerdown:stopPropagation="true" />
+
+            <circle cx="@Format(MapX(Value.X2))"
+                    cy="@Format(MapY(Value.Y2))"
+                    r="@(_activeHandle == 2 ? 7 : 5.5)"
+                    class="bfs-curve-handle bfs-curve-handle-p2 @(_activeHandle == 2 ? "dragging" : null)"
+                    @onpointerdown="e => BeginDrag(2, e)"
+                    @onpointerdown:stopPropagation="true" />
+        </svg>
+    </div>
+
+    @if (ShowPresets)
+    {
+        <div class="bfs-curve-presets">
+            @foreach (var preset in BezierCurve.Presets)
+            {
+                <button type="button"
+                        class="bfs-preset-btn @(Value == preset.Value ? "active" : null)"
+                        disabled="@ReadOnly"
+                        @onclick="() => ApplyPresetAsync(preset.Value)">
+                    @preset.Key
+                </button>
+            }
+        </div>
+    }
+
+    <div class="bfs-curve-readout">
+        <span>P1 (@Value.X1.ToString("0.00", CultureInfo.InvariantCulture), @Value.Y1.ToString("0.00", CultureInfo.InvariantCulture))</span>
+        <span>P2 (@Value.X2.ToString("0.00", CultureInfo.InvariantCulture), @Value.Y2.ToString("0.00", CultureInfo.InvariantCulture))</span>
+    </div>
+</div>
+
+@code {
+    private const double Pad = 14;
+    private int _activeHandle;
+    private double _dragStartClientX;
+    private double _dragStartClientY;
+    private double _dragStartNormX;
+    private double _dragStartNormY;
+
+    [Parameter] public BezierCurve Value { get; set; } = BezierCurve.EaseInOut;
+    [Parameter] public bool Compact { get; set; }
+    [Parameter] public bool ShowPresets { get; set; } = true;
+    [Parameter] public bool ReadOnly { get; set; }
+    [Parameter] public double ZoomScale { get; set; } = 1.0;
+    [Parameter] public EventCallback<BezierCurve> ValueChanged { get; set; }
+    [Parameter] public EventCallback<(BezierCurve Curve, bool Coalesce)> OnCurveChanged { get; set; }
+
+    private double SvgWidth => Compact ? 212 : 240;
+    private double SvgHeight => Compact ? 116 : 156;
+    private double InnerWidth => SvgWidth - Pad * 2;
+    private double InnerHeight => SvgHeight - Pad * 2;
+
+    private double MapX(double nx) => Pad + nx * InnerWidth;
+    private double MapY(double ny) => Pad + (1.0 - ny) * InnerHeight;
+
+    private void BeginDrag(int handle, PointerEventArgs e)
+    {
+        if (ReadOnly || e.Button != 0) return;
+
+        _activeHandle = handle;
+        _dragStartClientX = e.ClientX;
+        _dragStartClientY = e.ClientY;
+        if (handle == 1)
+        {
+            _dragStartNormX = Value.X1;
+            _dragStartNormY = Value.Y1;
+        }
+        else
+        {
+            _dragStartNormX = Value.X2;
+            _dragStartNormY = Value.Y2;
+        }
+    }
+
+    private async Task HandlePointerMove(PointerEventArgs e)
+    {
+        if (_activeHandle == 0 || ReadOnly) return;
+
+        var scale = Math.Max(0.1, ZoomScale);
+        var dx = (e.ClientX - _dragStartClientX) / (InnerWidth * scale);
+        var dy = -(e.ClientY - _dragStartClientY) / (InnerHeight * scale);
+
+        var nextX = Math.Round(Math.Clamp(_dragStartNormX + dx, 0.0, 1.0), 3);
+        var nextY = Math.Round(Math.Clamp(_dragStartNormY + dy, -0.35, 1.35), 3);
+
+        var nextCurve = _activeHandle == 1
+            ? Value with { X1 = nextX, Y1 = nextY }
+            : Value with { X2 = nextX, Y2 = nextY };
+
+        if (nextCurve != Value)
+        {
+            await EmitAsync(nextCurve, coalesce: true);
+        }
+    }
+
+    private void HandlePointerUp(PointerEventArgs _)
+    {
+        _activeHandle = 0;
+    }
+
+    private Task ApplyPresetAsync(BezierCurve preset)
+        => EmitAsync(preset, coalesce: false);
+
+    private async Task EmitAsync(BezierCurve next, bool coalesce)
+    {
+        if (ValueChanged.HasDelegate)
+        {
+            await ValueChanged.InvokeAsync(next);
+        }
+        if (OnCurveChanged.HasDelegate)
+        {
+            await OnCurveChanged.InvokeAsync((next, coalesce));
+        }
+    }
+
+    private static string Format(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+}

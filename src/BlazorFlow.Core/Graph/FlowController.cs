@@ -321,6 +321,46 @@ public sealed class FlowController
     }
 
     /// <summary>
+    /// Executes a custom <see cref="IFlowCommand"/> (such as a coalescing property edit command)
+    /// against this controller's graph, optionally recording it in <see cref="History"/> and notifying
+    /// <see cref="NodeDataChanged"/> when the command implements <see cref="INodeDataCommand"/>.
+    /// </summary>
+    public void ExecuteCommand(
+        IFlowCommand command,
+        bool recordHistory = true,
+        string? propertyName = null,
+        bool notifyGraphChanged = false)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        if (recordHistory)
+        {
+            History.Execute(command, Graph);
+        }
+        else
+        {
+            command.Execute(Graph);
+        }
+
+        if (command is INodeDataCommand dataCommand)
+        {
+            foreach (var nodeId in dataCommand.AffectedNodeIds)
+            {
+                if (Graph.TryGetNode(nodeId, out var node) && node is not null)
+                {
+                    EmitNodeDataChanged(nodeId, propertyName, node.RenderVersion);
+                }
+            }
+        }
+
+        if (notifyGraphChanged)
+        {
+            Graph.TouchVersion();
+            NotifyGraphChanged();
+        }
+    }
+
+    /// <summary>
     /// Updates the domain-agnostic visual execution state and optional progress [0.0..1.0] of a node
     /// without recording an Undo/Redo command.
     /// </summary>

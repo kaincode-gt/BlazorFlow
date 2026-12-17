@@ -1,0 +1,186 @@
+@using System.Globalization
+
+<div class="bfs-color-picker bf-nodrag @(Compact ? "bfs-color-compact" : null)">
+    <div class="bfs-color-top-row">
+        <label class="bfs-swatch-wrap" title="@Value.ToCssRgba()">
+            <span class="bfs-swatch-checker"></span>
+            <span class="bfs-swatch-fill" style="background: @Value.ToCssRgba()"></span>
+            <input type="color"
+                   class="bfs-native-color"
+                   value="@Value.ToHex(includeAlpha: false)"
+                   disabled="@ReadOnly"
+                   @oninput="HandleNativeColorInput" />
+        </label>
+
+        <input type="text"
+               class="bfs-hex-input"
+               value="@_hexDraft"
+               disabled="@ReadOnly"
+               spellcheck="false"
+               @oninput="HandleHexInput"
+               @onblur="SyncHexDraft" />
+
+        @if (!Compact)
+        {
+            <div class="bfs-mode-toggle">
+                <button type="button"
+                        class="bfs-mode-btn @(_mode == "HSL" ? "active" : null)"
+                        @onclick='() => _mode = "HSL"'>HSL</button>
+                <button type="button"
+                        class="bfs-mode-btn @(_mode == "RGB" ? "active" : null)"
+                        @onclick='() => _mode = "RGB"'>RGB</button>
+            </div>
+        }
+    </div>
+
+    @if (_mode == "HSL")
+    {
+        var (h, s, l) = Value.ToHsl();
+        <div class="bfs-sliders">
+            <div class="bfs-slider-row">
+                <span class="bfs-ch">H</span>
+                <input type="range"
+                       class="bfs-range bfs-range-hue"
+                       min="0" max="360" step="1"
+                       disabled="@ReadOnly"
+                       value="@Math.Round(h).ToString(CultureInfo.InvariantCulture)"
+                       @oninput="e => UpdateHsl(ParseDouble(e.Value, h), s, l)" />
+                <span class="bfs-val">@Math.Round(h)°</span>
+            </div>
+            <div class="bfs-slider-row">
+                <span class="bfs-ch">S</span>
+                <input type="range"
+                       class="bfs-range"
+                       min="0" max="100" step="1"
+                       disabled="@ReadOnly"
+                       value="@Math.Round(s * 100).ToString(CultureInfo.InvariantCulture)"
+                       @oninput="e => UpdateHsl(h, ParseDouble(e.Value, s * 100) / 100.0, l)" />
+                <span class="bfs-val">@Math.Round(s * 100)%</span>
+            </div>
+            <div class="bfs-slider-row">
+                <span class="bfs-ch">L</span>
+                <input type="range"
+                       class="bfs-range"
+                       min="0" max="100" step="1"
+                       disabled="@ReadOnly"
+                       value="@Math.Round(l * 100).ToString(CultureInfo.InvariantCulture)"
+                       @oninput="e => UpdateHsl(h, s, ParseDouble(e.Value, l * 100) / 100.0)" />
+                <span class="bfs-val">@Math.Round(l * 100)%</span>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="bfs-sliders">
+            <div class="bfs-slider-row">
+                <span class="bfs-ch">R</span>
+                <input type="range" class="bfs-range" min="0" max="255" step="1" disabled="@ReadOnly"
+                       value="@Value.R" @oninput="e => UpdateRgb(ParseByte(e.Value, Value.R), Value.G, Value.B)" />
+                <span class="bfs-val">@Value.R</span>
+            </div>
+            <div class="bfs-slider-row">
+                <span class="bfs-ch">G</span>
+                <input type="range" class="bfs-range" min="0" max="255" step="1" disabled="@ReadOnly"
+                       value="@Value.G" @oninput="e => UpdateRgb(Value.R, ParseByte(e.Value, Value.G), Value.B)" />
+                <span class="bfs-val">@Value.G</span>
+            </div>
+            <div class="bfs-slider-row">
+                <span class="bfs-ch">B</span>
+                <input type="range" class="bfs-range" min="0" max="255" step="1" disabled="@ReadOnly"
+                       value="@Value.B" @oninput="e => UpdateRgb(Value.R, Value.G, ParseByte(e.Value, Value.B))" />
+                <span class="bfs-val">@Value.B</span>
+            </div>
+        </div>
+    }
+
+    @if (ShowAlpha)
+    {
+        <div class="bfs-slider-row bfs-alpha-row">
+            <span class="bfs-ch">A</span>
+            <input type="range"
+                   class="bfs-range"
+                   min="0" max="100" step="1"
+                   disabled="@ReadOnly"
+                   value="@Math.Round(Value.A * 100).ToString(CultureInfo.InvariantCulture)"
+                   @oninput="e => EmitAsync(Value.WithAlpha(ParseDouble(e.Value, Value.A * 100) / 100.0), coalesce: true)" />
+            <span class="bfs-val">@Math.Round(Value.A * 100)%</span>
+        </div>
+    }
+</div>
+
+@code {
+    private string _mode = "HSL";
+    private string _hexDraft = "#38BDF8";
+    private FlowColor _lastValue;
+
+    [Parameter] public FlowColor Value { get; set; } = FlowColor.AccentBlue;
+    [Parameter] public bool ShowAlpha { get; set; } = true;
+    [Parameter] public bool Compact { get; set; }
+    [Parameter] public bool ReadOnly { get; set; }
+    [Parameter] public EventCallback<FlowColor> ValueChanged { get; set; }
+    [Parameter] public EventCallback<(FlowColor Color, bool Coalesce)> OnColorChanged { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (Value != _lastValue)
+        {
+            _lastValue = Value;
+            SyncHexDraft();
+        }
+    }
+
+    private void SyncHexDraft()
+        => _hexDraft = Value.ToHex(includeAlpha: ShowAlpha && Value.A < 0.999);
+
+    private Task HandleNativeColorInput(ChangeEventArgs e)
+    {
+        if (FlowColor.TryParseHex(e.Value?.ToString(), out var parsed))
+        {
+            return EmitAsync(parsed.WithAlpha(Value.A), coalesce: true);
+        }
+        return Task.CompletedTask;
+    }
+
+    private Task HandleHexInput(ChangeEventArgs e)
+    {
+        _hexDraft = e.Value?.ToString() ?? string.Empty;
+        if (FlowColor.TryParseHex(_hexDraft, out var parsed))
+        {
+            var next = ShowAlpha && _hexDraft.TrimStart('#').Length is 4 or 8
+                ? parsed
+                : parsed.WithAlpha(Value.A);
+            return EmitAsync(next, coalesce: false);
+        }
+        return Task.CompletedTask;
+    }
+
+    private Task UpdateHsl(double h, double s, double l)
+        => EmitAsync(FlowColor.FromHsl(h, s, l, Value.A), coalesce: true);
+
+    private Task UpdateRgb(byte r, byte g, byte b)
+        => EmitAsync(new FlowColor(r, g, b, Value.A), coalesce: true);
+
+    private async Task EmitAsync(FlowColor next, bool coalesce)
+    {
+        _lastValue = next;
+        _hexDraft = next.ToHex(includeAlpha: ShowAlpha && next.A < 0.999);
+        if (ValueChanged.HasDelegate)
+        {
+            await ValueChanged.InvokeAsync(next);
+        }
+        if (OnColorChanged.HasDelegate)
+        {
+            await OnColorChanged.InvokeAsync((next, coalesce));
+        }
+    }
+
+    private static double ParseDouble(object? value, double fallback)
+        => double.TryParse(value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : fallback;
+
+    private static byte ParseByte(object? value, byte fallback)
+        => byte.TryParse(value?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : fallback;
+}

@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\BlazorFlow.Core\BlazorFlow.Core.csproj" />
+    <ProjectReference Include="..\..\src\BlazorFlow.Execution\BlazorFlow.Execution.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,10 +1,10 @@
 .bf-handle {
     position: absolute;
-    width: 13px;
-    height: 13px;
+    width: 10px;
+    height: 10px;
     border-radius: 9999px;
-    background: var(--bf-handle-bg, #334155);
-    border: 2px solid var(--bf-handle-border, #94a3b8);
+    background: var(--bf-handle-bg, #2b2d33);
+    border: 1.5px solid var(--bf-handle-border, #717682);
     box-sizing: border-box;
     cursor: crosshair;
     z-index: 5;
@@ -18,61 +18,61 @@
 }
 
 .bf-handle-left:not(.bf-handle-inline) {
-    left: -7px;
+    left: -5px;
     transform: translateY(-50%);
 }
 
 .bf-handle-right:not(.bf-handle-inline) {
-    right: -7px;
+    right: -5px;
     transform: translateY(-50%);
 }
 
 .bf-handle-top:not(.bf-handle-inline) {
-    top: -7px;
+    top: -5px;
     transform: translateX(-50%);
 }
 
 .bf-handle-bottom:not(.bf-handle-inline) {
-    bottom: -7px;
+    bottom: -5px;
     transform: translateX(-50%);
 }
 
 .bf-handle-output {
-    background: var(--bf-handle-output-bg, #0284c7);
-    border-color: var(--bf-handle-output-border, #7dd3fc);
+    background: var(--bf-handle-output-bg, #3e434d);
+    border-color: var(--bf-handle-output-border, #9ca3af);
 }
 
 .bf-handle-input {
-    background: var(--bf-handle-input-bg, #1e293b);
-    border-color: var(--bf-handle-input-border, #94a3b8);
+    background: var(--bf-handle-input-bg, #18191c);
+    border-color: var(--bf-handle-input-border, #717682);
 }
 
 .bf-handle:hover {
-    border-color: #38bdf8;
-    background: #38bdf8;
-    box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.25);
+    border-color: var(--bf-accent, #8ba4c0);
+    background: var(--bf-accent, #8ba4c0);
+    box-shadow: 0 0 0 2.5px rgba(139, 164, 192, 0.24);
 }
 
 .bf-handle.bf-port-active {
-    background: #38bdf8;
-    border-color: #e0f2fe;
-    box-shadow: 0 0 0 5px rgba(56, 189, 248, 0.35);
+    background: var(--bf-accent, #8ba4c0);
+    border-color: #d4e0ec;
+    box-shadow: 0 0 0 3px rgba(139, 164, 192, 0.3);
 }
 
 .bf-handle.bf-port-valid {
-    background: #059669;
-    border-color: #6ee7b7;
-    box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.3);
+    background: #5ba383;
+    border-color: #a7d4bf;
+    box-shadow: 0 0 0 2.5px rgba(91, 163, 131, 0.26);
 }
 
 .bf-handle.bf-port-snap {
-    background: #10b981;
-    border-color: #ecfdf5;
-    box-shadow: 0 0 0 7px rgba(16, 185, 129, 0.45);
+    background: #5ba383;
+    border-color: #e4f2eb;
+    box-shadow: 0 0 0 4px rgba(91, 163, 131, 0.38);
 }
 
 .bf-handle.bf-port-invalid {
-    background: #e11d48;
-    border-color: #fda4af;
-    box-shadow: 0 0 0 5px rgba(244, 63, 94, 0.38);
+    background: #c46b76;
+    border-color: #e6b2b8;
+    box-shadow: 0 0 0 3px rgba(196, 107, 118, 0.32);
 }

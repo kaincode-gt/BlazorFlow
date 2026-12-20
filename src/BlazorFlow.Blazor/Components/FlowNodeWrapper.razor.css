@@ -7,7 +7,7 @@
     cursor: grab;
     z-index: 1;
     user-select: none;
-    border-radius: var(--bf-node-radius, 12px);
+    border-radius: var(--bf-node-radius, 6px);
     transition: box-shadow 140ms ease;
 }
 
@@ -23,44 +23,44 @@
 
 /* Execution state visual illumination (domain-agnostic) */
 .bf-node.bf-node-state-queued {
-    box-shadow: 0 0 0 2px var(--bf-state-queued, #818cf8);
+    box-shadow: 0 0 0 1px var(--bf-state-queued, #7c86b5);
 }
 
 .bf-node.bf-node-state-running {
-    box-shadow: 0 0 0 2px var(--bf-state-running, #38bdf8), 0 0 18px rgba(56, 189, 248, 0.45);
-    animation: bf-exec-pulse 1.5s ease-in-out infinite;
+    box-shadow: 0 0 0 1px var(--bf-state-running, #6fa3c7), 0 0 10px rgba(111, 163, 199, 0.25);
+    animation: bf-exec-pulse 1.6s ease-in-out infinite;
 }
 
 .bf-node.bf-node-state-completed {
-    box-shadow: 0 0 0 2px var(--bf-state-completed, #10b981), 0 0 12px rgba(16, 185, 129, 0.25);
+    box-shadow: 0 0 0 1px var(--bf-state-completed, #5ba383);
 }
 
 .bf-node.bf-node-state-error {
-    box-shadow: 0 0 0 2px var(--bf-state-error, #f43f5e), 0 0 16px rgba(244, 63, 94, 0.4);
+    box-shadow: 0 0 0 1px var(--bf-state-error, #c46b76), 0 0 10px rgba(196, 107, 118, 0.22);
 }
 
 .bf-node.bf-node-state-stale {
-    box-shadow: 0 0 0 2px var(--bf-state-stale, #f59e0b);
+    box-shadow: 0 0 0 1px var(--bf-state-stale, #b89352);
 }
 
 .bf-node.bf-node-state-queued .bf-node-default {
-    border-color: var(--bf-state-queued, #818cf8);
+    border-color: var(--bf-state-queued, #7c86b5);
 }
 
 .bf-node.bf-node-state-running .bf-node-default {
-    border-color: var(--bf-state-running, #38bdf8);
+    border-color: var(--bf-state-running, #6fa3c7);
 }
 
 .bf-node.bf-node-state-completed .bf-node-default {
-    border-color: var(--bf-state-completed, #10b981);
+    border-color: var(--bf-state-completed, #5ba383);
 }
 
 .bf-node.bf-node-state-error .bf-node-default {
-    border-color: var(--bf-state-error, #f43f5e);
+    border-color: var(--bf-state-error, #c46b76);
 }
 
 .bf-node.bf-node-state-stale .bf-node-default {
-    border-color: var(--bf-state-stale, #f59e0b);
+    border-color: var(--bf-state-stale, #b89352);
 }
 
 .bf-node-progress {
@@ -68,9 +68,9 @@
     left: 6px;
     right: 6px;
     bottom: 2px;
-    height: 3px;
+    height: 2px;
     border-radius: 999px;
-    background: rgba(148, 163, 184, 0.22);
+    background: rgba(148, 163, 184, 0.16);
     overflow: hidden;
     pointer-events: none;
     z-index: 4;
@@ -79,20 +79,20 @@
 .bf-node-progress-bar {
     height: 100%;
     border-radius: 999px;
-    background: var(--bf-state-running, #38bdf8);
+    background: var(--bf-state-running, #6fa3c7);
     transition: width 120ms linear;
 }
 
 .bf-node.bf-node-state-completed .bf-node-progress-bar {
-    background: var(--bf-state-completed, #10b981);
+    background: var(--bf-state-completed, #5ba383);
 }
 
 .bf-node.bf-node-state-error .bf-node-progress-bar {
-    background: var(--bf-state-error, #f43f5e);
+    background: var(--bf-state-error, #c46b76);
 }
 
 .bf-node.bf-node-state-stale .bf-node-progress-bar {
-    background: var(--bf-state-stale, #f59e0b);
+    background: var(--bf-state-stale, #b89352);
 }
 
 .bf-node-progress-indeterminate {
@@ -102,10 +102,10 @@
 
 @keyframes bf-exec-pulse {
     0%, 100% {
-        box-shadow: 0 0 0 2px var(--bf-state-running, #38bdf8), 0 0 12px rgba(56, 189, 248, 0.35);
+        box-shadow: 0 0 0 1px var(--bf-state-running, #6fa3c7), 0 0 8px rgba(111, 163, 199, 0.2);
     }
     50% {
-        box-shadow: 0 0 0 3px var(--bf-state-running, #38bdf8), 0 0 24px rgba(56, 189, 248, 0.65);
+        box-shadow: 0 0 0 1.5px var(--bf-state-running, #6fa3c7), 0 0 14px rgba(111, 163, 199, 0.38);
     }
 }
 
@@ -120,32 +120,32 @@
 
 .bf-node-default {
     min-width: 180px;
-    border-radius: 10px;
-    background: var(--bf-node-bg, #1e293b);
-    border: 1px solid var(--bf-node-border, #334155);
-    color: var(--bf-node-text, #f1f5f9);
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+    border-radius: var(--bf-node-radius, 6px);
+    background: var(--bf-node-bg, #18191c);
+    border: 1px solid var(--bf-node-border, #2b2d33);
+    color: var(--bf-node-text, #e4e4e7);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
     overflow: hidden;
     transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
 .bf-node.bf-node-selected .bf-node-default {
-    border-color: var(--bf-accent, #38bdf8);
-    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35), 0 10px 24px rgba(0, 0, 0, 0.28);
+    border-color: var(--bf-accent, #8ba4c0);
+    box-shadow: 0 0 0 1px var(--bf-accent, #8ba4c0), 0 6px 16px rgba(0, 0, 0, 0.2);
 }
 
 .bf-node-default-header {
-    padding: 8px 12px;
-    font-size: 0.78rem;
+    padding: 7px 10px;
+    font-size: 0.76rem;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    background: rgba(255, 255, 255, 0.04);
-    border-bottom: 1px solid var(--bf-node-border, #334155);
+    background: rgba(255, 255, 255, 0.03);
+    border-bottom: 1px solid var(--bf-node-border, #2b2d33);
 }
 
 .bf-node-default-body {
-    padding: 10px 12px;
-    font-size: 0.82rem;
+    padding: 9px 10px;
+    font-size: 0.8rem;
     opacity: 0.85;
 }

@@ -139,13 +139,13 @@
 
     private string BadgeColor => Node.Type switch
     {
-        StudioNodeTypes.Number => "#0284c7",
-        StudioNodeTypes.Text => "#6366f1",
-        StudioNodeTypes.Boolean => "#059669",
-        StudioNodeTypes.Select => "#d97706",
-        StudioNodeTypes.Color => "#db2777",
-        StudioNodeTypes.BezierCurve => "#9333ea",
-        _ => "#475569"
+        StudioNodeTypes.Number => "#475c78",
+        StudioNodeTypes.Text => "#555b73",
+        StudioNodeTypes.Boolean => "#446357",
+        StudioNodeTypes.Select => "#6e5f46",
+        StudioNodeTypes.Color => "#6d4e5c",
+        StudioNodeTypes.BezierCurve => "#5d526e",
+        _ => "#4b505c"
     };
 
     private void ApplyNum(NodeModel<NumberInputData> node, object? raw, bool coalesce)

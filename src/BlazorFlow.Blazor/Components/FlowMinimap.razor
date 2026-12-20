@@ -59,10 +59,10 @@
     {
         var isLight = Canvas?.Theme == FlowTheme.Light;
         return new MinimapOptionsDto(
-            NodeColor ?? (isLight ? "#94a3b8" : "#64748b"),
-            SelectedNodeColor ?? (isLight ? "#0284c7" : "#38bdf8"),
-            MaskColor ?? (isLight ? "rgba(241, 245, 249, 0.58)" : "rgba(2, 6, 23, 0.55)"),
-            ViewportStrokeColor ?? (isLight ? "#0284c7" : "#38bdf8"));
+            NodeColor ?? (isLight ? "#a1a7b3" : "#4b505c"),
+            SelectedNodeColor ?? (isLight ? "#475c78" : "#8ba4c0"),
+            MaskColor ?? (isLight ? "rgba(241, 243, 246, 0.62)" : "rgba(10, 11, 13, 0.58)"),
+            ViewportStrokeColor ?? (isLight ? "#475c78" : "#8ba4c0"));
     }
 
     public async ValueTask DisposeAsync()

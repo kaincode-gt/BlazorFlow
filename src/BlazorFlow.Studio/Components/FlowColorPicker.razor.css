@@ -16,9 +16,9 @@
     position: relative;
     width: 28px;
     height: 24px;
-    border-radius: 6px;
+    border-radius: 4px;
     overflow: hidden;
-    border: 1px solid var(--bf-border, rgba(148, 163, 184, 0.35));
+    border: 1px solid var(--bf-border, rgba(255, 255, 255, 0.12));
     cursor: pointer;
     flex-shrink: 0;
 }
@@ -55,10 +55,10 @@
 .bfs-hex-input {
     flex: 1;
     min-width: 0;
-    background: var(--bf-bg, #0f172a);
-    color: var(--bf-text, #f1f5f9);
-    border: 1px solid var(--bf-border, rgba(148, 163, 184, 0.28));
-    border-radius: 6px;
+    background: var(--bf-bg, #111214);
+    color: var(--bf-text, #e4e4e7);
+    border: 1px solid var(--bf-border, rgba(255, 255, 255, 0.09));
+    border-radius: 4px;
     padding: 4px 7px;
     font-size: 0.74rem;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -66,20 +66,20 @@
 
 .bfs-hex-input:focus {
     outline: none;
-    border-color: var(--bf-accent, #38bdf8);
+    border-color: var(--bf-accent, #8ba4c0);
 }
 
 .bfs-mode-toggle {
     display: flex;
-    border-radius: 6px;
+    border-radius: 4px;
     overflow: hidden;
-    border: 1px solid var(--bf-border, rgba(148, 163, 184, 0.28));
+    border: 1px solid var(--bf-border, rgba(255, 255, 255, 0.09));
 }
 
 .bfs-mode-btn {
     border: none;
     background: transparent;
-    color: var(--bf-text-muted, #94a3b8);
+    color: var(--bf-text-muted, #8a8f98);
     font-size: 0.65rem;
     font-weight: 700;
     padding: 3px 6px;
@@ -87,8 +87,8 @@
 }
 
 .bfs-mode-btn.active {
-    background: var(--bf-accent, #38bdf8);
-    color: #0f172a;
+    background: var(--bf-accent, #8ba4c0);
+    color: #111214;
 }
 
 .bfs-sliders {

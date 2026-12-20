@@ -1,0 +1,185 @@
+.preview-panel {
+    display: flex;
+    flex-direction: column;
+    background: var(--bf-surface, rgba(15, 23, 42, 0.94));
+    border-left: 1px solid var(--bf-border, rgba(148, 163, 184, 0.25));
+    border-bottom: 1px solid var(--bf-border, rgba(148, 163, 184, 0.25));
+    color: var(--bf-text, #f1f5f9);
+    font-family: system-ui, -apple-system, sans-serif;
+}
+
+.preview-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--bf-border, rgba(148, 163, 184, 0.2));
+}
+
+.preview-title-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.preview-title {
+    font-size: 0.84rem;
+    font-weight: 700;
+}
+
+.preview-source-pill {
+    font-size: 0.64rem;
+    font-weight: 600;
+    padding: 1.5px 6px;
+    border-radius: 4px;
+    background: rgba(91, 163, 131, 0.14);
+    color: #6fa58e;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 118px;
+}
+
+.preview-mode-pills {
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 5px;
+    background: rgba(148, 163, 184, 0.1);
+}
+
+.preview-pill {
+    border: none;
+    background: transparent;
+    color: var(--bf-text-muted, #8a8f98);
+    font-size: 0.68rem;
+    font-weight: 500;
+    padding: 3px 7px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.preview-pill.active {
+    background: #3a4656;
+    color: #f4f4f5;
+}
+
+.preview-stage {
+    position: relative;
+    height: 218px;
+    margin: 10px 12px 8px;
+    border-radius: 5px;
+    border: 1px solid var(--bf-border, rgba(255, 255, 255, 0.09));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+.backdrop-checker {
+    background-image:
+        linear-gradient(45deg, rgba(148, 163, 184, 0.16) 25%, transparent 25%),
+        linear-gradient(-45deg, rgba(148, 163, 184, 0.16) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, rgba(148, 163, 184, 0.16) 75%),
+        linear-gradient(-45deg, transparent 75%, rgba(148, 163, 184, 0.16) 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    background-color: #0f172a;
+}
+
+.backdrop-dark {
+    background: #020617;
+}
+
+.backdrop-light {
+    background: #e2e8f0;
+}
+
+.preview-canvas {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    display: block;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.preview-canvas.hidden {
+    display: none;
+}
+
+.preview-empty {
+    padding: 16px;
+    text-align: center;
+    font-size: 0.76rem;
+    color: var(--bf-text-muted, #94a3b8);
+    line-height: 1.45;
+}
+
+.preview-color-card,
+.preview-curve-card,
+.preview-scalar-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 12px;
+    font-size: 0.76rem;
+}
+
+.preview-color-swatch {
+    width: 112px;
+    height: 72px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+}
+
+.preview-color-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.preview-scalar-label {
+    font-size: 0.7rem;
+    color: var(--bf-text-muted, #94a3b8);
+}
+
+.preview-scalar-val {
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--bf-accent, #38bdf8);
+}
+
+.preview-histogram {
+    height: 36px;
+    margin: 0 12px 8px;
+    padding: 4px 6px 0;
+    border-radius: 4px;
+    background: rgba(17, 18, 20, 0.55);
+    border: 1px solid var(--bf-border, rgba(255, 255, 255, 0.09));
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+}
+
+.hist-bar {
+    flex: 1;
+    border-radius: 1.5px 1.5px 0 0;
+    background: linear-gradient(180deg, #8ba4c0, #4b5563);
+    opacity: 0.85;
+}
+
+.preview-footer {
+    padding: 6px 12px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 0.67rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--bf-text-muted, #94a3b8);
+}

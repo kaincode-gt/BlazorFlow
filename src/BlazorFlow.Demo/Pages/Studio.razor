@@ -1,0 +1,568 @@
+@page "/studio"
+@implements IAsyncDisposable
+@inject NavigationManager Nav
+
+<PageTitle>BlazorFlow — Image Studio (Capas 1–4)</PageTitle>
+
+<div class="studio-shell @(_theme == FlowTheme.Dark ? "studio-dark" : "studio-light")">
+    <header class="studio-topbar">
+        <div class="topbar-left">
+            <span class="studio-logo">BlazorFlow Studio</span>
+            <div class="nav-switch">
+                <button type="button" class="switch-btn" @onclick='() => Nav.NavigateTo("/")'>Demo MVP</button>
+                <button type="button" class="switch-btn active">Image Studio</button>
+            </div>
+            <div class="nav-switch">
+                <button type="button" class="switch-btn @(_preset == "gradient" ? "active" : null)" @onclick='() => LoadPresetAsync("gradient")'>Gradiente + Curva</button>
+                <button type="button" class="switch-btn @(_preset == "blend" ? "active" : null)" @onclick='() => LoadPresetAsync("blend")'>Composición Blend</button>
+            </div>
+        </div>
+
+        <div class="topbar-center">
+            <div class="exec-mode-group" title="Modo de ejecución del FlowExecutionEngine (Capa 2)">
+                <button type="button" class="mode-btn @(_mode == ExecutionMode.Auto ? "active" : null)" @onclick="() => SetMode(ExecutionMode.Auto)">Auto</button>
+                <button type="button" class="mode-btn @(_mode == ExecutionMode.Manual ? "active" : null)" @onclick="() => SetMode(ExecutionMode.Manual)">Manual</button>
+                <button type="button" class="mode-btn @(_mode == ExecutionMode.StepByStep ? "active" : null)" @onclick="() => SetMode(ExecutionMode.StepByStep)">Paso a paso</button>
+            </div>
+
+            <button type="button" class="tb-btn tb-btn-run" @onclick="RunAllAsync" title="Ejecutar grafo completo (reutilizando caché)">
+                ▶ Run
+            </button>
+            <button type="button" class="tb-btn" @onclick="StepNextAsync" title="Ejecutar el siguiente nodo pendiente en orden topológico">
+                ⏭ Step
+            </button>
+            @if (_selectedNodeId is not null)
+            {
+                <button type="button" class="tb-btn" @onclick="RunToSelectedAsync" title="Ejecutar solo el cono upstream hasta el nodo seleccionado">
+                    🎯 Hasta sel.
+                </button>
+            }
+            <button type="button" class="tb-btn" @onclick="ResetExecutionAsync" title="Limpiar caché y restablecer estados">
+                ↺ Reset
+            </button>
+        </div>
+
+        <div class="topbar-right">
+            <select class="tb-select" @bind="_gridVariant" title="Tipo de cuadrícula">
+                <option value="@BackgroundVariant.Dots">Dots</option>
+                <option value="@BackgroundVariant.Lines">Lines</option>
+                <option value="@BackgroundVariant.Cross">Cross</option>
+                <option value="@BackgroundVariant.None">None</option>
+            </select>
+            <div class="tb-grid-size" title="Escala de cuadrícula (px)">
+                <button type="button" class="tb-grid-step" @onclick="() => AdjustGridSize(-4)" title="Reducir cuadrícula">−</button>
+                <input type="number"
+                       class="tb-grid-input"
+                       min="8"
+                       max="128"
+                       step="4"
+                       value="@_gridSize"
+                       @onchange="HandleGridSizeChanged"
+                       aria-label="Tamaño de cuadrícula en píxeles" />
+                <span class="tb-grid-unit">px</span>
+                <button type="button" class="tb-grid-step" @onclick="() => AdjustGridSize(4)" title="Ampliar cuadrícula">+</button>
+            </div>
+            <button type="button" class="tb-btn @(_snapToGrid ? "active" : null)" @onclick="ToggleSnap" title="Ajuste a cuadrícula (@(_gridSize)px)">
+                Snap: @(_snapToGrid ? $"{_gridSize}px" : "OFF")
+            </button>
+            <button type="button" class="tb-btn @(_showPalette ? "active" : null)" @onclick="() => _showPalette = !_showPalette" title="Mostrar/ocultar Paleta de Nodos">
+                Paleta
+            </button>
+            <button type="button" class="tb-btn @(_showJsonModal ? "active" : null)" @onclick="ToggleJsonModal" title="Exportar / Importar proyecto JSON">
+                JSON
+            </button>
+            <button type="button" class="tb-btn" disabled="@(!_controller.CanUndo)" @onclick="() => _controller.Undo()" title="Deshacer (Ctrl+Z)">↶</button>
+            <button type="button" class="tb-btn" disabled="@(!_controller.CanRedo)" @onclick="() => _controller.Redo()" title="Rehacer (Ctrl+Y)">↷</button>
+            <button type="button" class="tb-btn" @onclick="ToggleTheme" title="Cambiar tema">
+                @(_theme == FlowTheme.Dark ? "☀" : "🌙")
+            </button>
+        </div>
+    </header>
+
+    <div class="studio-workspace">
+        @if (_showPalette)
+        {
+            <div class="studio-left-pane">
+                <FlowNodePalette Catalog="_catalog" Controller="_controller" />
+            </div>
+        }
+
+        <main class="studio-canvas-area">
+            <FlowCanvas @ref="_canvas"
+                        Controller="_controller"
+                        Theme="_theme"
+                        SnapToGrid="_snapToGrid"
+                        SnapGridSize="_gridSize"
+                        GridGap="_gridSize"
+                        PreventCycles="true"
+                        DefaultEdgeType="EdgeType.Bezier"
+                        OnSelectionChanged="HandleSelectionChanged">
+                <NodeTemplate Context="node">
+                    @if (node.UntypedData is IStudioNodeData)
+                    {
+                        <StudioInputNodeView Node="node" Controller="_controller" />
+                    }
+                    else if (node.UntypedData is IImageDomainNodeData fxData)
+                    {
+                        <div class="fx-node @(node.IsSelected ? "selected" : null)">
+                            <header class="fx-node-header">
+                                <span class="fx-badge" style="background: @fxData.AccentColor">@fxData.Badge</span>
+                                <span class="fx-title">@fxData.Title</span>
+                                @if (node.ExecutionState != NodeExecutionState.Idle)
+                                {
+                                    <span class="fx-state-dot fx-state-@node.ExecutionState.ToString().ToLowerInvariant()"
+                                          title="@node.ExecutionState"></span>
+                                }
+                            </header>
+
+                            <div class="fx-node-body">
+                                <div class="fx-summary">@GetFxSummary(fxData)</div>
+
+                                <div class="fx-ports">
+                                    <div class="fx-ports-col">
+                                        @foreach (var port in node.Ports.Where(p => p.Type == PortType.Input))
+                                        {
+                                            <div class="fx-port-row">
+                                                <FlowHandle Port="port" Inline="true" />
+                                                <span class="fx-port-name">@port.Label</span>
+                                                <span class="fx-port-type type-@port.DataType">@port.DataType</span>
+                                            </div>
+                                        }
+                                    </div>
+                                    <div class="fx-ports-col fx-ports-right">
+                                        @foreach (var port in node.Ports.Where(p => p.Type == PortType.Output))
+                                        {
+                                            <div class="fx-port-row">
+                                                <span class="fx-port-type type-@port.DataType">@port.DataType</span>
+                                                <span class="fx-port-name">@port.Label</span>
+                                                <FlowHandle Port="port" Inline="true" />
+                                            </div>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </NodeTemplate>
+
+                <ChildContent>
+                    <FlowBackground Variant="_gridVariant" Gap="_gridSize" ShowOrigin="true" />
+
+                    @if (!string.IsNullOrEmpty(_statusBanner))
+                    {
+                        <div class="studio-status-pill">
+                            @_statusBanner
+                        </div>
+                    }
+
+                    @if (_showJsonModal)
+                    {
+                        <div class="studio-json-panel bf-nowheel">
+                            <div class="json-head">
+                                <strong>Proyecto JSON (Capas 1–4)</strong>
+                                <div class="json-btns">
+                                    <button type="button" class="tb-btn" @onclick="RefreshJson">Refrescar</button>
+                                    <button type="button" class="tb-btn tb-btn-run" @onclick="ImportJsonAsync">Importar</button>
+                                    <button type="button" class="tb-btn" @onclick="() => _showJsonModal = false">✕</button>
+                                </div>
+                            </div>
+                            <textarea class="json-box bf-nowheel" @bind="_jsonText" spellcheck="false"></textarea>
+                        </div>
+                    }
+
+                    <FlowMinimap Position="MinimapPosition.BottomLeft" Width="192" Height="124" />
+                    <FlowControls Position="ControlsPosition.BottomRight" ShowFitView="true" ShowUndoRedo="true" />
+                </ChildContent>
+            </FlowCanvas>
+        </main>
+
+        <aside class="studio-right-dock">
+            <div class="dock-preview">
+                <ImagePreviewPanel Controller="_controller" Cache="_engine.Cache" />
+            </div>
+            <div class="dock-inspector">
+                <FlowNodeInspector Controller="_controller" Title="Inspector de Nodo" />
+            </div>
+        </aside>
+    </div>
+</div>
+
+@code {
+    private FlowCanvas? _canvas;
+    private readonly FlowController _controller = new() { DefaultEdgeAnimated = false };
+    private readonly FlowNodeCatalog _catalog = FlowNodeCatalog.CreateWithStudioDefaults().RegisterImageDomainNodes();
+    private readonly FlowGraphSerializer _serializer = CreateStudioSerializer();
+    private FlowExecutionEngine _engine = default!;
+
+    private FlowTheme _theme = FlowTheme.Dark;
+    private ExecutionMode _mode = ExecutionMode.Auto;
+    private string _preset = "gradient";
+    private bool _snapToGrid = false;
+    private int _gridSize = 24;
+    private BackgroundVariant _gridVariant = BackgroundVariant.Dots;
+    private bool _showPalette = true;
+    private bool _showJsonModal;
+    private string _jsonText = string.Empty;
+    private string? _selectedNodeId;
+    private string _statusBanner = "Listo · Arrastra colores, sliders o la curva Bézier para ver la ejecución reactiva";
+
+    protected override void OnInitialized()
+    {
+        var registry = new NodeExecutorRegistry()
+            .RegisterStudioInputExecutors()
+            .RegisterImageDomainExecutors();
+
+        _engine = new FlowExecutionEngine(
+            _controller,
+            registry,
+            new FlowExecutionOptions
+            {
+                Mode = ExecutionMode.Manual, // Avoid premature auto-run while seeding
+                AutoRunDebounce = TimeSpan.FromMilliseconds(45),
+                SyncControllerVisualState = true
+            });
+
+        _engine.ExecutionCompleted += HandleExecutionCompleted;
+        _controller.HistoryChanged += HandleHistoryChanged;
+
+        SeedGradientPreset();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await _engine.RunAllAsync();
+            _engine.Mode = _mode;
+            if (_canvas is not null)
+            {
+                await _canvas.FitViewAsync(56);
+            }
+            StateHasChanged();
+        }
+    }
+
+    private void SetMode(ExecutionMode mode)
+    {
+        _mode = mode;
+        _engine.Mode = mode;
+        _statusBanner = mode switch
+        {
+            ExecutionMode.Auto => "Modo Auto: re-ejecuta solo la rama modificada con debounce 45ms",
+            ExecutionMode.StepByStep => "Modo Paso a paso: usa ⏭ Step o 🎯 Hasta sel. para depurar",
+            _ => "Modo Manual: edita nodos y pulsa ▶ Run cuando quieras ejecutar"
+        };
+    }
+
+    private async Task LoadPresetAsync(string preset)
+    {
+        _preset = preset;
+        _selectedNodeId = null;
+        var previousMode = _engine.Mode;
+        _engine.Mode = ExecutionMode.Manual;
+
+        await _engine.ResetAsync();
+
+        _controller.RunBatch(() =>
+        {
+            _controller.ClearGraph(clearHistory: true);
+            if (preset == "blend")
+            {
+                SeedBlendPreset();
+            }
+            else
+            {
+                SeedGradientPreset();
+            }
+        });
+
+        await _engine.RunAllAsync(forceRecompute: true);
+        _engine.Mode = previousMode;
+
+        StateHasChanged();
+        await Task.Yield();
+        if (_canvas is not null)
+        {
+            await _canvas.FitViewAsync(56);
+        }
+    }
+
+    private async Task RunAllAsync()
+    {
+        var summary = await _engine.RunAllAsync();
+        if (summary.ExecutedNodeIds.Count == 0 && summary.CachedNodeIds.Count > 0)
+        {
+            _statusBanner = $"Sin cambios · {summary.CachedNodeIds.Count} nodos reutilizados desde caché (0 recalculados)";
+        }
+    }
+
+    private async Task StepNextAsync()
+    {
+        var step = await _engine.StepNextAsync();
+        _statusBanner = step.Executed
+            ? $"Paso ejecutado: {step.NodeId} ({step.State}) · Pendientes: {step.RemainingCount}"
+            : "Todos los nodos están actualizados en caché";
+    }
+
+    private async Task RunToSelectedAsync()
+    {
+        if (_selectedNodeId is null) return;
+        var summary = await _engine.RunToNodeAsync(_selectedNodeId);
+        _statusBanner = $"Ejecutado hasta '{_selectedNodeId}' · {summary.ExecutedNodeIds.Count} ejecutados, {summary.CachedNodeIds.Count} cacheados";
+    }
+
+    private async Task ResetExecutionAsync()
+    {
+        await _engine.ResetAsync();
+        _statusBanner = "Caché limpiada (handles liberados) y estados restablecidos a Idle";
+    }
+
+    private void ToggleJsonModal()
+    {
+        _showJsonModal = !_showJsonModal;
+        if (_showJsonModal) RefreshJson();
+    }
+
+    private void RefreshJson() => _jsonText = _controller.ExportJson(_serializer);
+
+    private async Task ImportJsonAsync()
+    {
+        try
+        {
+            var prevMode = _engine.Mode;
+            _engine.Mode = ExecutionMode.Manual;
+            await _engine.ResetAsync();
+            _controller.ImportJson(_jsonText, _serializer, clearHistory: true);
+            await _engine.RunAllAsync(forceRecompute: true);
+            _engine.Mode = prevMode;
+            _statusBanner = $"Proyecto JSON importado ({_controller.Graph.Nodes.Count} nodos, {_controller.Graph.Edges.Count} cables)";
+            StateHasChanged();
+            await Task.Yield();
+            if (_canvas is not null)
+            {
+                await _canvas.FitViewAsync(56);
+            }
+        }
+        catch (Exception ex)
+        {
+            _statusBanner = $"Error JSON: {ex.Message}";
+        }
+    }
+
+    private void HandleSelectionChanged(IReadOnlyList<string> ids)
+    {
+        _selectedNodeId = ids.Count == 1 ? ids[0] : null;
+    }
+
+    private void HandleHistoryChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void HandleExecutionCompleted(ExecutionRunSummary summary)
+    {
+        _statusBanner = summary.Status switch
+        {
+            ExecutionRunStatus.Completed =>
+                $"Ejecución OK · {summary.ExecutedNodeIds.Count} ejecutados · {summary.CachedNodeIds.Count} desde caché · {summary.TotalDuration.TotalMilliseconds:0.0} ms",
+            ExecutionRunStatus.Cancelled => "Ejecución cancelada cooperativamente por edición reciente",
+            ExecutionRunStatus.CycleDetected => "Ciclo detectado en el grafo",
+            _ => $"Ejecución con errores ({summary.FailedNodeIds.Count} fallido(s))"
+        };
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void ToggleTheme() => _theme = _theme == FlowTheme.Dark ? FlowTheme.Light : FlowTheme.Dark;
+    private void ToggleSnap() => _snapToGrid = !_snapToGrid;
+
+    private void AdjustGridSize(int delta)
+    {
+        _gridSize = Math.Clamp(_gridSize + delta, 8, 128);
+    }
+
+    private void HandleGridSizeChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var parsed))
+        {
+            _gridSize = Math.Clamp(parsed, 8, 128);
+        }
+    }
+
+    private void SeedGradientPreset()
+    {
+        var colorA = StudioNodeFactory.CreateColorNode(32, 32, "in-color-a", new ColorInputData
+        {
+            Title = "Color A",
+            Color = FlowColor.ParseHex("#0EA5E9"),
+            ShowAlpha = true
+        });
+        var colorB = StudioNodeFactory.CreateColorNode(32, 240, "in-color-b", new ColorInputData
+        {
+            Title = "Color B",
+            Color = FlowColor.ParseHex("#EC4899"),
+            ShowAlpha = true
+        });
+        var angle = StudioNodeFactory.CreateNumberNode(32, 448, "in-angle", new NumberInputData
+        {
+            Title = "Ángulo",
+            Value = 42,
+            Min = 0,
+            Max = 360,
+            Step = 1,
+            IsInteger = true,
+            UseSlider = true,
+            Unit = "°"
+        });
+        var curve = StudioNodeFactory.CreateBezierCurveNode(368, 304, "in-curve", new BezierCurveInputData
+        {
+            Title = "Curva Tonal",
+            Curve = BezierCurve.SCurve
+        });
+
+        var grad = ImageDomainFactory.CreateGradientNode(368, 96, "fx-grad", new GradientGeneratorData
+        {
+            Title = "Gradiente Base",
+            Style = GradientStyle.Plasma,
+            Repeat = 1.5,
+            Width = 256,
+            Height = 256
+        });
+        var tone = ImageDomainFactory.CreateToneCurveNode(688, 160, "fx-tone", new ToneCurveFilterData
+        {
+            Title = "Remapeo Curva",
+            Channel = ToneChannel.RGB,
+            Strength = 0.85
+        });
+        var adjust = ImageDomainFactory.CreateColorAdjustNode(992, 160, "fx-adjust", new ColorAdjustFilterData
+        {
+            Title = "Ajuste Final",
+            Contrast = 0.2,
+            Saturation = 1.2,
+            Vignette = 0.35
+        });
+        var viewer = ImageDomainFactory.CreateViewerNode(1280, 176, "fx-viewer");
+
+        _controller.RunBatch(() =>
+        {
+            _controller.AddNode(colorA, recordHistory: false);
+            _controller.AddNode(colorB, recordHistory: false);
+            _controller.AddNode(angle, recordHistory: false);
+            _controller.AddNode(curve, recordHistory: false);
+            _controller.AddNode(grad, recordHistory: false);
+            _controller.AddNode(tone, recordHistory: false);
+            _controller.AddNode(adjust, recordHistory: false);
+            _controller.AddNode(viewer, recordHistory: false);
+
+            Connect(colorA, "Color", grad, "Color A");
+            Connect(colorB, "Color", grad, "Color B");
+            Connect(angle, "Value", grad, "Angle");
+            Connect(grad, "Image", tone, "Image");
+            Connect(curve, "Curve", tone, "Curve");
+            Connect(tone, "Image", adjust, "Image");
+            Connect(adjust, "Image", viewer, "Image");
+        });
+    }
+
+    private void SeedBlendPreset()
+    {
+        var colorA = StudioNodeFactory.CreateColorNode(32, 32, "b-col-a", new ColorInputData
+        {
+            Title = "Cielo",
+            Color = FlowColor.ParseHex("#1D4ED8"),
+            ShowAlpha = false
+        });
+        var colorB = StudioNodeFactory.CreateColorNode(32, 224, "b-col-b", new ColorInputData
+        {
+            Title = "Neón",
+            Color = FlowColor.ParseHex("#F43F5E"),
+            ShowAlpha = false
+        });
+        var opacity = StudioNodeFactory.CreateNumberNode(352, 432, "b-op", new NumberInputData
+        {
+            Title = "Opacidad Mezcla",
+            Value = 0.65,
+            Min = 0,
+            Max = 1,
+            Step = 0.02,
+            UseSlider = true
+        });
+
+        var grad = ImageDomainFactory.CreateGradientNode(352, 64, "b-grad", new GradientGeneratorData
+        {
+            Title = "Gradiente Radial",
+            Style = GradientStyle.Radial,
+            Repeat = 1.5
+        });
+        var pattern = ImageDomainFactory.CreatePatternNode(352, 240, "b-pat", new PatternGeneratorData
+        {
+            Title = "Ondas",
+            Pattern = PatternStyle.Rings,
+            Frequency = 9.0,
+            FallbackColorA = FlowColor.ParseHex("#0F172A"),
+            FallbackColorB = FlowColor.ParseHex("#38BDF8")
+        });
+        var blend = ImageDomainFactory.CreateBlendNode(688, 176, "b-blend", new BlendCompositeData
+        {
+            Title = "Composición Screen",
+            Mode = BlendMode.Screen,
+            Opacity = 0.65
+        });
+        var viewer = ImageDomainFactory.CreateViewerNode(992, 192, "b-viewer");
+
+        _controller.RunBatch(() =>
+        {
+            _controller.AddNode(colorA, recordHistory: false);
+            _controller.AddNode(colorB, recordHistory: false);
+            _controller.AddNode(opacity, recordHistory: false);
+            _controller.AddNode(grad, recordHistory: false);
+            _controller.AddNode(pattern, recordHistory: false);
+            _controller.AddNode(blend, recordHistory: false);
+            _controller.AddNode(viewer, recordHistory: false);
+
+            Connect(colorA, "Color", grad, "Color A");
+            Connect(colorB, "Color", grad, "Color B");
+            Connect(grad, "Image", blend, "Base");
+            Connect(pattern, "Image", blend, "Layer");
+            Connect(opacity, "Value", blend, "Opacity");
+            Connect(blend, "Image", viewer, "Image");
+        });
+    }
+
+    private void Connect(NodeModel src, string srcPortLabel, NodeModel tgt, string tgtPortLabel)
+    {
+        var sp = src.Ports.First(p => p.Type == PortType.Output && string.Equals(p.Label, srcPortLabel, StringComparison.OrdinalIgnoreCase));
+        var tp = tgt.Ports.First(p => p.Type == PortType.Input && string.Equals(p.Label, tgtPortLabel, StringComparison.OrdinalIgnoreCase));
+        _controller.AddEdge(new EdgeModel
+        {
+            SourceNodeId = src.Id,
+            SourcePortId = sp.Id,
+            TargetNodeId = tgt.Id,
+            TargetPortId = tp.Id,
+            Type = EdgeType.Bezier
+        }, recordHistory: false);
+    }
+
+    private static string GetFxSummary(IImageDomainNodeData data) => data switch
+    {
+        GradientGeneratorData g => $"{g.Style} · {g.Width}×{g.Height} · ×{g.Repeat:0.#}",
+        PatternGeneratorData p => $"{p.Pattern} · Freq {p.Frequency:0.#}",
+        ToneCurveFilterData t => $"Canal {t.Channel} · {Math.Round(t.Strength * 100)}%",
+        ColorAdjustFilterData c => $"Cont {c.Contrast:+0.##;-0.##;0} · Sat {c.Saturation:0.##} · Viñ {Math.Round(c.Vignette * 100)}%",
+        BlendCompositeData b => $"{b.Mode} · {Math.Round(b.Opacity * 100)}%",
+        ImageViewerData v => $"Fondo {v.Backdrop} · Hist {(v.ShowHistogram ? "ON" : "OFF")}",
+        _ => string.Empty
+    };
+
+    private static FlowGraphSerializer CreateStudioSerializer()
+    {
+        var options = new FlowGraphSerializerOptions();
+        options.NodeTypes
+            .RegisterStudioInputNodes()
+            .RegisterImageDomainSerializerTypes();
+        return new FlowGraphSerializer(options);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _engine.ExecutionCompleted -= HandleExecutionCompleted;
+        _controller.HistoryChanged -= HandleHistoryChanged;
+        await _engine.DisposeAsync();
+    }
+}

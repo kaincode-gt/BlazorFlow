@@ -25,17 +25,17 @@
 .bfs-search {
     width: 100%;
     box-sizing: border-box;
-    background: var(--bf-bg, #0f172a);
-    color: var(--bf-text, #f1f5f9);
-    border: 1px solid var(--bf-border, rgba(148, 163, 184, 0.28));
-    border-radius: 7px;
+    background: var(--bf-bg, #111214);
+    color: var(--bf-text, #e4e4e7);
+    border: 1px solid var(--bf-border, rgba(255, 255, 255, 0.09));
+    border-radius: 5px;
     padding: 6px 9px;
     font-size: 0.78rem;
 }
 
 .bfs-search:focus {
     outline: none;
-    border-color: var(--bf-accent, #38bdf8);
+    border-color: var(--bf-accent, #8ba4c0);
 }
 
 .bfs-categories {
@@ -45,20 +45,20 @@
 }
 
 .bfs-cat-pill {
-    border: 1px solid var(--bf-border, rgba(148, 163, 184, 0.26));
+    border: 1px solid var(--bf-border, rgba(255, 255, 255, 0.09));
     background: transparent;
-    color: var(--bf-text-muted, #94a3b8);
-    border-radius: 999px;
-    padding: 2px 8px;
+    color: var(--bf-text-muted, #8a8f98);
+    border-radius: 4px;
+    padding: 2px 7px;
     font-size: 0.68rem;
     font-weight: 600;
     cursor: pointer;
 }
 
 .bfs-cat-pill.active {
-    background: rgba(56, 189, 248, 0.18);
-    border-color: var(--bf-accent, #38bdf8);
-    color: var(--bf-accent, #38bdf8);
+    background: rgba(139, 164, 192, 0.14);
+    border-color: var(--bf-accent, #8ba4c0);
+    color: var(--bf-accent, #8ba4c0);
 }
 
 .bfs-palette-list {
@@ -97,27 +97,27 @@
     gap: 9px;
     width: 100%;
     text-align: left;
-    padding: 8px 9px;
-    border-radius: 8px;
-    border: 1px solid var(--bf-border, rgba(148, 163, 184, 0.22));
-    background: rgba(148, 163, 184, 0.06);
-    color: var(--bf-text, #f1f5f9);
+    padding: 7px 9px;
+    border-radius: 5px;
+    border: 1px solid var(--bf-border, rgba(255, 255, 255, 0.09));
+    background: rgba(148, 163, 184, 0.04);
+    color: var(--bf-text, #e4e4e7);
     cursor: pointer;
     transition: border-color 110ms ease, background 110ms ease;
 }
 
 .bfs-palette-item:hover {
-    border-color: var(--bf-accent, #38bdf8);
-    background: rgba(56, 189, 248, 0.1);
+    border-color: var(--bf-accent, #8ba4c0);
+    background: rgba(139, 164, 192, 0.08);
 }
 
 .bfs-item-badge {
-    font-size: 0.6rem;
-    font-weight: 800;
+    font-size: 0.59rem;
+    font-weight: 700;
     letter-spacing: 0.04em;
-    padding: 3px 5px;
-    border-radius: 5px;
-    color: #ffffff;
+    padding: 2.5px 5px;
+    border-radius: 3px;
+    color: #e4e4e7;
     flex-shrink: 0;
 }
 

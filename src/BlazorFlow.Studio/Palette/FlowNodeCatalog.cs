@@ -58,7 +58,7 @@ public sealed class FlowNodeCatalog
             "Entradas",
             "Valor numérico con rango, paso y deslizador interactivo",
             "NUM",
-            "#38bdf8",
+            "#475c78",
             (x, y) => StudioNodeFactory.CreateNumberNode(x, y)));
 
         Register(new FlowNodeDescriptor(
@@ -67,7 +67,7 @@ public sealed class FlowNodeCatalog
             "Entradas",
             "Cadena de texto simple o multilínea",
             "TXT",
-            "#818cf8",
+            "#555b73",
             (x, y) => StudioNodeFactory.CreateTextNode(x, y)));
 
         Register(new FlowNodeDescriptor(
@@ -76,7 +76,7 @@ public sealed class FlowNodeCatalog
             "Entradas",
             "Interruptor ON / OFF",
             "BOOL",
-            "#10b981",
+            "#446357",
             (x, y) => StudioNodeFactory.CreateBooleanNode(x, y)));
 
         Register(new FlowNodeDescriptor(
@@ -85,7 +85,7 @@ public sealed class FlowNodeCatalog
             "Entradas",
             "Lista desplegable de opciones o enumerados",
             "ENUM",
-            "#f59e0b",
+            "#6e5f46",
             (x, y) => StudioNodeFactory.CreateSelectNode(x, y)));
 
         Register(new FlowNodeDescriptor(
@@ -94,7 +94,7 @@ public sealed class FlowNodeCatalog
             "Entradas",
             "Selector de color HEX / RGB / HSL / Alpha con vista previa",
             "CLR",
-            "#ec4899",
+            "#6d4e5c",
             (x, y) => StudioNodeFactory.CreateColorNode(x, y)));
 
         Register(new FlowNodeDescriptor(
@@ -103,7 +103,7 @@ public sealed class FlowNodeCatalog
             "Entradas",
             "Curva paramétrica interactiva para easing, rampas y remapeo",
             "CRV",
-            "#a855f7",
+            "#5d526e",
             (x, y) => StudioNodeFactory.CreateBezierCurveNode(x, y)));
 
         return this;

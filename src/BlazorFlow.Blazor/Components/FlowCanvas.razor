@@ -65,8 +65,8 @@
     [Parameter] public double GridGap { get; set; } = 24;
     [Parameter] public string? GridColor { get; set; }
     [Parameter] public bool ShowOrigin { get; set; } = true;
-    [Parameter] public bool SnapToGrid { get; set; } = true;
-    [Parameter] public double SnapGridSize { get; set; } = 16;
+    [Parameter] public bool SnapToGrid { get; set; } = false;
+    [Parameter] public double SnapGridSize { get; set; } = 24;
     [Parameter] public bool PreventCycles { get; set; } = true;
     [Parameter] public EdgeType DefaultEdgeType { get; set; } = EdgeType.Bezier;
     [Parameter] public double MinZoom { get; set; } = 0.1;
@@ -488,7 +488,7 @@
             return _backgroundOverride;
         }
 
-        var defaultColor = Theme == FlowTheme.Light ? "#94A3B8" : "#475569";
+        var defaultColor = Theme == FlowTheme.Light ? "#c6cbd3" : "#2f333b";
         return new BackgroundOptionsDto(
             BackgroundVariant.ToString(),
             GridGap,

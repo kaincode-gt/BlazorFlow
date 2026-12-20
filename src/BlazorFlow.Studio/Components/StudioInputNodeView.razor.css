@@ -1,18 +1,18 @@
 .bfs-input-node {
     min-width: 214px;
     max-width: 264px;
-    border-radius: 11px;
-    background: var(--bf-node-bg, #1e293b);
-    border: 1.5px solid var(--bf-node-border, #334155);
-    color: var(--bf-node-text, #f1f5f9);
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
+    border-radius: 6px;
+    background: var(--bf-node-bg, #18191c);
+    border: 1px solid var(--bf-node-border, #2b2d33);
+    color: var(--bf-node-text, #e4e4e7);
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.16);
     font-family: system-ui, -apple-system, sans-serif;
     transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
 .bfs-input-node.bfs-selected {
-    border-color: var(--bf-accent, #38bdf8);
-    box-shadow: 0 0 0 2.5px rgba(56, 189, 248, 0.32), 0 12px 28px rgba(0, 0, 0, 0.28);
+    border-color: var(--bf-accent, #8ba4c0);
+    box-shadow: 0 0 0 1px var(--bf-accent, #8ba4c0), 0 6px 16px rgba(0, 0, 0, 0.2);
 }
 
 .bfs-input-header {
@@ -20,22 +20,22 @@
     align-items: center;
     gap: 7px;
     padding: 7px 10px;
-    border-radius: 9px 9px 0 0;
-    background: rgba(148, 163, 184, 0.08);
-    border-bottom: 1px solid var(--bf-node-border, #334155);
+    border-radius: 5px 5px 0 0;
+    background: rgba(148, 163, 184, 0.05);
+    border-bottom: 1px solid var(--bf-node-border, #2b2d33);
 }
 
 .bfs-badge {
-    font-size: 0.62rem;
-    font-weight: 700;
+    font-size: 0.6rem;
+    font-weight: 600;
     letter-spacing: 0.05em;
-    padding: 2px 5px;
-    border-radius: 4px;
-    color: #ffffff;
+    padding: 1.5px 5px;
+    border-radius: 3px;
+    color: #e4e4e7;
 }
 
 .bfs-title {
-    font-size: 0.8rem;
+    font-size: 0.79rem;
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
@@ -44,17 +44,17 @@
 
 .bfs-exec-dot {
     margin-left: auto;
-    width: 8px;
-    height: 8px;
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
     flex-shrink: 0;
 }
 
-.bfs-exec-queued { background: var(--bf-state-queued, #818cf8); }
-.bfs-exec-running { background: var(--bf-state-running, #38bdf8); }
-.bfs-exec-completed { background: var(--bf-state-completed, #10b981); }
-.bfs-exec-error { background: var(--bf-state-error, #f43f5e); }
-.bfs-exec-stale { background: var(--bf-state-stale, #f59e0b); }
+.bfs-exec-queued { background: var(--bf-state-queued, #7c86b5); }
+.bfs-exec-running { background: var(--bf-state-running, #6fa3c7); }
+.bfs-exec-completed { background: var(--bf-state-completed, #5ba383); }
+.bfs-exec-error { background: var(--bf-state-error, #c46b76); }
+.bfs-exec-stale { background: var(--bf-state-stale, #b89352); }
 
 .bfs-input-body {
     padding: 9px 10px;
@@ -72,18 +72,18 @@
 .bfs-input {
     width: 100%;
     box-sizing: border-box;
-    background: var(--bf-bg, #0f172a);
-    color: var(--bf-node-text, #f1f5f9);
-    border: 1px solid var(--bf-node-border, #334155);
-    border-radius: 6px;
+    background: var(--bf-bg, #111214);
+    color: var(--bf-node-text, #e4e4e7);
+    border: 1px solid var(--bf-node-border, #2b2d33);
+    border-radius: 4px;
     padding: 5px 8px;
-    font-size: 0.78rem;
+    font-size: 0.76rem;
     font-family: inherit;
 }
 
 .bfs-input:focus {
     outline: none;
-    border-color: var(--bf-accent, #38bdf8);
+    border-color: var(--bf-accent, #8ba4c0);
 }
 
 .bfs-num-box {
@@ -96,12 +96,12 @@
 
 .bfs-unit {
     font-size: 0.72rem;
-    color: var(--bf-text-muted, #94a3b8);
+    color: var(--bf-text-muted, #8a8f98);
 }
 
 .bfs-range {
     width: 100%;
-    accent-color: var(--bf-accent, #38bdf8);
+    accent-color: var(--bf-accent, #8ba4c0);
     cursor: pointer;
     margin: 0;
 }
@@ -109,32 +109,32 @@
 .bfs-toggle-btn {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 5px 10px;
-    border-radius: 999px;
-    border: 1px solid var(--bf-node-border, #334155);
-    background: var(--bf-bg, #0f172a);
-    color: var(--bf-node-text, #f1f5f9);
-    font-size: 0.76rem;
+    gap: 7px;
+    padding: 4px 9px;
+    border-radius: 4px;
+    border: 1px solid var(--bf-node-border, #2b2d33);
+    background: var(--bf-bg, #111214);
+    color: var(--bf-node-text, #e4e4e7);
+    font-size: 0.74rem;
     font-weight: 600;
     cursor: pointer;
     align-self: flex-start;
 }
 
 .bfs-toggle-btn.on {
-    border-color: #10b981;
-    color: #34d399;
+    border-color: var(--bf-state-completed, #5ba383);
+    color: var(--bf-state-completed, #5ba383);
 }
 
 .bfs-toggle-knob {
-    width: 10px;
-    height: 10px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
-    background: #64748b;
+    background: #636872;
 }
 
 .bfs-toggle-btn.on .bfs-toggle-knob {
-    background: #10b981;
+    background: var(--bf-state-completed, #5ba383);
 }
 
 .bfs-ports-bar {
@@ -142,9 +142,9 @@
     justify-content: space-between;
     align-items: center;
     gap: 8px;
-    margin: 2px -17px 0;
+    margin: 2px -16px 0;
     font-size: 0.7rem;
-    color: var(--bf-text-muted, #94a3b8);
+    color: var(--bf-text-muted, #8a8f98);
 }
 
 .bfs-ports-left,

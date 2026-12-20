@@ -2,6 +2,7 @@
 @using BlazorFlow.Core.Algorithms
 @using BlazorFlow.Core.Serialization
 @implements IDisposable
+@inject NavigationManager Nav
 
 <PageTitle>BlazorFlow — Demo Interactiva (MVP Completo)</PageTitle>
 
@@ -10,7 +11,8 @@
                 Controller="_controller"
                 Theme="_theme"
                 SnapToGrid="_snapToGrid"
-                SnapGridSize="16"
+                SnapGridSize="_gridSize"
+                GridGap="_gridSize"
                 PreventCycles="_preventCycles"
                 DefaultEdgeType="_edgeType"
                 EnableVirtualization="_enableVirtualization"
@@ -117,7 +119,7 @@
         </NodeTemplate>
 
         <ChildContent>
-            <FlowBackground Variant="_variant" Gap="24" ShowOrigin="true" />
+            <FlowBackground Variant="_variant" Gap="_gridSize" ShowOrigin="true" />
 
             <div class="hud-panel hud-top-left">
                 <div class="brand-row">
@@ -132,10 +134,11 @@
                         <button class="pill-btn @(_scenario == "etl" ? "active" : null)" @onclick='() => LoadScenarioAsync("etl")'>ETL</button>
                         <button class="pill-btn @(_scenario == "stress" ? "active" : null)" @onclick='() => LoadScenarioAsync("stress")'>Stress 250</button>
                         <button class="pill-btn @(_scenario == "stress1500" ? "active" : null)" @onclick='() => LoadScenarioAsync("stress1500")'>Stress 1.5k</button>
+                        <button class="pill-btn" @onclick='() => Nav.NavigateTo("/studio")' title="Abrir Mini-Studio de Imagen Procedural (Capas 1–4)">🎨 Image Studio</button>
                     </div>
                 </div>
                 <div class="hint-text">
-                    Arrastra puertos para conectar · Shift+Drag lazo · Ctrl+Z/Y historial · Supr eliminar
+                    Arrastra puertos para conectar · Shift+Drag lazo (mantiene sel.) · Ctrl+Z/Y historial · Supr eliminar
                 </div>
             </div>
 
@@ -167,12 +170,26 @@
                     <option value="@BackgroundVariant.None">None</option>
                 </select>
 
+                <div class="grid-size-control" title="Escala de cuadrícula (px)">
+                    <button type="button" class="grid-step-btn" @onclick="() => AdjustGridSize(-4)" title="Reducir cuadrícula">−</button>
+                    <input type="number"
+                           class="grid-size-input"
+                           min="8"
+                           max="128"
+                           step="4"
+                           value="@_gridSize"
+                           @onchange="HandleGridSizeChanged"
+                           aria-label="Tamaño de cuadrícula en píxeles" />
+                    <span class="grid-unit">px</span>
+                    <button type="button" class="grid-step-btn" @onclick="() => AdjustGridSize(4)" title="Ampliar cuadrícula">+</button>
+                </div>
+
                 <button class="hud-btn @(_preventCycles ? "hud-btn-active" : null)" @onclick="ToggleDag" title="Prevenir ciclos (DAG)">
                     DAG: @(_preventCycles ? "ON" : "OFF")
                 </button>
 
-                <button class="hud-btn @(_snapToGrid ? "hud-btn-active" : null)" @onclick="ToggleSnap" title="Snapping 16px">
-                    Snap: @(_snapToGrid ? "16px" : "OFF")
+                <button class="hud-btn @(_snapToGrid ? "hud-btn-active" : null)" @onclick="ToggleSnap" title="Ajuste a cuadrícula (@(_gridSize)px)">
+                    Snap: @(_snapToGrid ? $"{_gridSize}px" : "OFF")
                 </button>
 
                 <button class="hud-btn @(_enableVirtualization ? "hud-btn-active" : null)" @onclick="ToggleVirtualization" title="Virtualización espacial de nodos (RT-02)">
@@ -232,7 +249,8 @@
     private EdgeType _edgeType = EdgeType.Bezier;
     private FlowTheme _theme = FlowTheme.Dark;
     private string _scenario = "ai";
-    private bool _snapToGrid = true;
+    private bool _snapToGrid = false;
+    private int _gridSize = 24;
     private bool _preventCycles = true;
     private bool _enableVirtualization = true;
     private int _mountedNodeCount;
@@ -734,6 +752,19 @@
     private void ToggleSnap() => _snapToGrid = !_snapToGrid;
     private void ToggleDag() => _preventCycles = !_preventCycles;
     private void ToggleVirtualization() => _enableVirtualization = !_enableVirtualization;
+
+    private void AdjustGridSize(int delta)
+    {
+        _gridSize = Math.Clamp(_gridSize + delta, 8, 128);
+    }
+
+    private void HandleGridSizeChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var parsed))
+        {
+            _gridSize = Math.Clamp(parsed, 8, 128);
+        }
+    }
 
     private sealed class DemoNodeData
     {

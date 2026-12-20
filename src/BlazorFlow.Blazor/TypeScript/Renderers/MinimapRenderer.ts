@@ -147,7 +147,7 @@ export class MinimapRenderer {
         ? this.options.selectedNodeColor
         : execColor ?? this.options.nodeColor;
       ctx.beginPath();
-      ctx.roundRect(x, y, w, h, Math.min(2.5, h * 0.35));
+      ctx.roundRect(x, y, w, h, Math.min(1.5, h * 0.25));
       ctx.fill();
     }
 
@@ -165,7 +165,7 @@ export class MinimapRenderer {
     ctx.fill("evenodd");
 
     ctx.strokeStyle = this.options.viewportStrokeColor;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1;
     ctx.strokeRect(vx + 0.5, vy + 0.5, Math.max(4, vw - 1), Math.max(4, vh - 1));
     ctx.restore();
   }
@@ -229,15 +229,15 @@ export class MinimapRenderer {
 function getMinimapExecutionColor(state: NodeExecutionState | undefined): string | null {
   switch (state) {
     case "Queued":
-      return "#818cf8";
+      return "#7c86b5";
     case "Running":
-      return "#38bdf8";
+      return "#6fa3c7";
     case "Completed":
-      return "#10b981";
+      return "#5ba383";
     case "Error":
-      return "#f43f5e";
+      return "#c46b76";
     case "Stale":
-      return "#f59e0b";
+      return "#b89352";
     default:
       return null;
   }

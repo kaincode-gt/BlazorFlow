@@ -18,12 +18,12 @@ export interface LodNodePalette {
 }
 
 const DEFAULT_LOD_PALETTE: LodNodePalette = {
-  background: "#1e293b",
-  header: "rgba(148, 163, 184, 0.16)",
-  border: "#334155",
-  selectedBorder: "#38bdf8",
-  selectedGlow: "rgba(56, 189, 248, 0.32)",
-  portFill: "#38bdf8",
+  background: "#18191c",
+  header: "rgba(255, 255, 255, 0.04)",
+  border: "#2b2d33",
+  selectedBorder: "#8ba4c0",
+  selectedGlow: "rgba(139, 164, 192, 0.22)",
+  portFill: "#8ba4c0",
 };
 
 export class CanvasRenderer {
@@ -126,7 +126,7 @@ export class CanvasRenderer {
     background: BackgroundOptions
   ): void {
     let worldGap = Math.max(4, background.gap);
-    while (worldGap * viewport.zoom < 12) {
+    while (worldGap * viewport.zoom < 8) {
       worldGap *= 2;
     }
 
@@ -253,8 +253,8 @@ export class CanvasRenderer {
     const drawRounded = zoom >= 0.16;
     const drawHeaderStrip = zoom >= 0.2;
     const drawPortDots = zoom >= 0.24;
-    const strokeWidth = Math.max(1.25 / zoom, 1.5);
-    const radius = 8;
+    const strokeWidth = Math.max(1 / zoom, 1);
+    const radius = 5;
 
     ctx.save();
     ctx.translate(viewport.x, viewport.y);
@@ -313,8 +313,8 @@ export class CanvasRenderer {
 
       if (node.executionProgress != null && node.executionProgress >= 0 && h >= 14) {
         const clamped = Math.min(1, Math.max(0, node.executionProgress));
-        const barH = Math.max(3, Math.min(5, h * 0.1));
-        ctx.fillStyle = execColor ?? "#38bdf8";
+        const barH = Math.max(2, Math.min(3.5, h * 0.08));
+        ctx.fillStyle = execColor ?? "#6fa3c7";
         ctx.fillRect(node.x + 2, node.y + h - barH - 2, Math.max(0, (w - 4) * clamped), barH);
         ctx.fillStyle = palette.background;
       }
@@ -346,19 +346,19 @@ export class CanvasRenderer {
 
         ctx.fillStyle = palette.background;
         ctx.strokeStyle = palette.selectedGlow;
-        ctx.lineWidth = strokeWidth * 3.2;
+        ctx.lineWidth = strokeWidth * 2.0;
         if (drawRounded) {
           ctx.beginPath();
           ctx.roundRect(node.x, node.y, w, h, radius);
           ctx.fill();
           ctx.stroke();
           ctx.strokeStyle = palette.selectedBorder;
-          ctx.lineWidth = strokeWidth * 1.4;
+          ctx.lineWidth = strokeWidth * 1.15;
           ctx.stroke();
         } else {
           ctx.fillRect(node.x, node.y, w, h);
           ctx.strokeStyle = palette.selectedBorder;
-          ctx.lineWidth = strokeWidth * 1.6;
+          ctx.lineWidth = strokeWidth * 1.25;
           ctx.strokeRect(node.x, node.y, w, h);
         }
       }
@@ -371,15 +371,15 @@ export class CanvasRenderer {
 function getExecutionStateColor(state: NodeExecutionState | undefined): string | null {
   switch (state) {
     case "Queued":
-      return "#818cf8";
+      return "#7c86b5";
     case "Running":
-      return "#38bdf8";
+      return "#6fa3c7";
     case "Completed":
-      return "#10b981";
+      return "#5ba383";
     case "Error":
-      return "#f43f5e";
+      return "#c46b76";
     case "Stale":
-      return "#f59e0b";
+      return "#b89352";
     default:
       return null;
   }

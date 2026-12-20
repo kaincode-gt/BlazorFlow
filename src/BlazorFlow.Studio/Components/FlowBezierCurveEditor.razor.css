@@ -7,9 +7,9 @@
 }
 
 .bfs-curve-stage {
-    border-radius: 8px;
-    background: var(--bf-bg, #0f172a);
-    border: 1px solid var(--bf-border, rgba(148, 163, 184, 0.28));
+    border-radius: 5px;
+    background: var(--bf-bg, #111214);
+    border: 1px solid var(--bf-border, rgba(255, 255, 255, 0.09));
     display: flex;
     justify-content: center;
     align-items: center;
@@ -36,34 +36,34 @@
 }
 
 .bfs-curve-tangent {
-    stroke: rgba(168, 85, 247, 0.6);
-    stroke-width: 1.25;
+    stroke: rgba(139, 164, 192, 0.45);
+    stroke-width: 1;
 }
 
 .bfs-curve-path {
     fill: none;
-    stroke: var(--bf-accent, #38bdf8);
-    stroke-width: 2.5;
+    stroke: var(--bf-accent, #8ba4c0);
+    stroke-width: 1.75;
     stroke-linecap: round;
 }
 
 .bfs-curve-anchor {
-    fill: var(--bf-text-muted, #94a3b8);
+    fill: var(--bf-text-muted, #8a8f98);
 }
 
 .bfs-curve-handle {
     cursor: grab;
-    stroke: #ffffff;
-    stroke-width: 1.5;
+    stroke: #e4e4e7;
+    stroke-width: 1.25;
     transition: r 80ms ease;
 }
 
 .bfs-curve-handle-p1 {
-    fill: #a855f7;
+    fill: #7c86b5;
 }
 
 .bfs-curve-handle-p2 {
-    fill: #ec4899;
+    fill: #a17a8c;
 }
 
 .bfs-curve-handle.dragging {

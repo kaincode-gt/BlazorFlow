@@ -1,0 +1,348 @@
+@using System.Globalization
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<section class="preview-panel">
+    <header class="preview-header">
+        <div class="preview-title-group">
+            <span class="preview-title">Previsualización</span>
+            @if (_activeSourceName is not null)
+            {
+                <span class="preview-source-pill">@_activeSourceName</span>
+            }
+        </div>
+        <div class="preview-mode-pills">
+            <button type="button"
+                    class="preview-pill @(!_followSelection ? "active" : null)"
+                    @onclick="() => SetFollowSelection(false)"
+                    title="Mostrar siempre la salida del nodo Viewer / Output">
+                Viewer
+            </button>
+            <button type="button"
+                    class="preview-pill @(_followSelection ? "active" : null)"
+                    @onclick="() => SetFollowSelection(true)"
+                    title="Inspeccionar la salida cacheada del nodo seleccionado">
+                Selección
+            </button>
+        </div>
+    </header>
+
+    <div class="preview-stage @BackdropClass">
+        <canvas class="preview-canvas @(_activeImage is null ? "hidden" : null)" @ref="_canvasRef"></canvas>
+
+        @if (_activeImage is null)
+        {
+            @if (_activeColor.HasValue)
+            {
+                var c = _activeColor.Value;
+                <div class="preview-color-card">
+                    <div class="preview-color-swatch" style="background: @c.ToCssRgba()"></div>
+                    <div class="preview-color-meta">
+                        <strong>@c.ToHex(includeAlpha: c.A < 0.999)</strong>
+                        <span>@c.ToCssRgba()</span>
+                    </div>
+                </div>
+            }
+            else if (_activeCurve.HasValue)
+            {
+                <div class="preview-curve-card">
+                    <svg viewBox="0 0 220 120" width="220" height="120">
+                        <path d="@_activeCurve.Value.ToSvgPath(220, 120, 14)"
+                              fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" />
+                    </svg>
+                    <span>@_activeCurve.Value.ToString()</span>
+                </div>
+            }
+            else if (_activeScalar is not null)
+            {
+                <div class="preview-scalar-card">
+                    <span class="preview-scalar-label">Valor cacheado</span>
+                    <code class="preview-scalar-val">@_activeScalar</code>
+                </div>
+            }
+            else
+            {
+                <div class="preview-empty">
+                    Ejecuta el grafo o conecta un nodo al <strong>Viewer</strong> para ver la salida en vivo.
+                </div>
+            }
+        }
+    </div>
+
+    @if (_activeImage is not null && _showHistogram && _histogram is not null)
+    {
+        <div class="preview-histogram" title="Histograma de luminancia">
+            @foreach (var bar in _histogram)
+            {
+                <span class="hist-bar" style="height: @($"{Math.Max(4, Math.Round(bar * 100))}%")"></span>
+            }
+        </div>
+    }
+
+    <footer class="preview-footer">
+        @if (_activeImage is not null)
+        {
+            <span>@_activeImage.Width×@_activeImage.Height px · #@_activeImage.HandleId</span>
+        }
+        else
+        {
+            <span>Sin imagen activa</span>
+        }
+        <span>Caché: @Cache?.CachedNodeCount nodos · Handles: @ImageBufferHandle.LiveHandleCount vivos / @ImageBufferHandle.TotalDisposed liberados</span>
+    </footer>
+</section>
+
+@code {
+    private ElementReference _canvasRef;
+    private IJSObjectReference? _jsModule;
+    private FlowController? _subscribedController;
+    private ExecutionCache? _subscribedCache;
+
+    private bool _followSelection;
+    private bool _showHistogram = true;
+    private ViewerBackdrop _backdrop = ViewerBackdrop.Checker;
+
+    private ImageBufferHandle? _activeImage;
+    private string? _lastPresentedHandleId;
+    private FlowColor? _activeColor;
+    private BezierCurve? _activeCurve;
+    private string? _activeScalar;
+    private string? _activeSourceName;
+    private double[]? _histogram;
+    private bool _needsCanvasSync;
+
+    [Parameter, EditorRequired] public FlowController? Controller { get; set; }
+    [Parameter, EditorRequired] public ExecutionCache? Cache { get; set; }
+    [Parameter] public string? ViewerNodeId { get; set; }
+
+    private string BackdropClass => _backdrop switch
+    {
+        ViewerBackdrop.Dark => "backdrop-dark",
+        ViewerBackdrop.Light => "backdrop-light",
+        _ => "backdrop-checker"
+    };
+
+    protected override void OnParametersSet()
+    {
+        var changed = false;
+        if (!ReferenceEquals(_subscribedController, Controller))
+        {
+            if (_subscribedController is not null)
+            {
+                _subscribedController.SelectionChanged -= HandleSelectionChanged;
+                _subscribedController.NodeDataChanged -= HandleNodeDataChanged;
+            }
+            _subscribedController = Controller;
+            if (_subscribedController is not null)
+            {
+                _subscribedController.SelectionChanged += HandleSelectionChanged;
+                _subscribedController.NodeDataChanged += HandleNodeDataChanged;
+            }
+            changed = true;
+        }
+
+        if (!ReferenceEquals(_subscribedCache, Cache))
+        {
+            if (_subscribedCache is not null)
+            {
+                _subscribedCache.NodeOutputUpdated -= HandleCacheUpdated;
+            }
+            _subscribedCache = Cache;
+            if (_subscribedCache is not null)
+            {
+                _subscribedCache.NodeOutputUpdated += HandleCacheUpdated;
+            }
+            changed = true;
+        }
+
+        if (changed)
+        {
+            RefreshActiveOutput();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _jsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/studio-preview.js");
+            _needsCanvasSync = true;
+        }
+
+        if (_needsCanvasSync && _jsModule is not null)
+        {
+            _needsCanvasSync = false;
+            if (_activeImage is not null && !_activeImage.IsDisposed)
+            {
+                if (!string.Equals(_lastPresentedHandleId, _activeImage.HandleId, StringComparison.Ordinal))
+                {
+                    _lastPresentedHandleId = _activeImage.HandleId;
+                    await _jsModule.InvokeVoidAsync(
+                        "presentRgba",
+                        _canvasRef,
+                        _activeImage.Width,
+                        _activeImage.Height,
+                        _activeImage.Pixels);
+                }
+            }
+            else if (_lastPresentedHandleId is not null)
+            {
+                _lastPresentedHandleId = null;
+                await _jsModule.InvokeVoidAsync("clearCanvas", _canvasRef);
+            }
+        }
+    }
+
+    private void SetFollowSelection(bool follow)
+    {
+        _followSelection = follow;
+        RefreshActiveOutput();
+    }
+
+    private void HandleSelectionChanged(IReadOnlyList<string> selectedIds)
+    {
+        if (_followSelection)
+        {
+            RefreshActiveOutput();
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void HandleNodeDataChanged(string nodeId)
+    {
+        if (string.Equals(nodeId, ResolveViewerNode()?.Id, StringComparison.Ordinal))
+        {
+            RefreshActiveOutput();
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void HandleCacheUpdated(string nodeId)
+    {
+        RefreshActiveOutput();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private NodeModel? ResolveViewerNode()
+    {
+        if (Controller is null) return null;
+        if (!string.IsNullOrEmpty(ViewerNodeId) && Controller.Graph.TryGetNode(ViewerNodeId, out var explicitViewer))
+        {
+            return explicitViewer;
+        }
+        return Controller.Graph.Nodes.FirstOrDefault(n => n.Type == ImageDomainNodeTypes.Viewer);
+    }
+
+    private NodeModel? ResolveTargetNode()
+    {
+        if (Controller is null) return null;
+
+        if (_followSelection)
+        {
+            var selected = Controller.Graph.Nodes.FirstOrDefault(n => n.IsSelected);
+            if (selected is not null)
+            {
+                return selected;
+            }
+        }
+
+        return ResolveViewerNode();
+    }
+
+    private void RefreshActiveOutput()
+    {
+        _activeImage = null;
+        _activeColor = null;
+        _activeCurve = null;
+        _activeScalar = null;
+        _activeSourceName = null;
+        _histogram = null;
+
+        var viewerNode = ResolveViewerNode();
+        if (viewerNode is NodeModel<ImageViewerData> viewerTyped)
+        {
+            _showHistogram = viewerTyped.Data.ShowHistogram;
+            _backdrop = viewerTyped.Data.Backdrop;
+        }
+
+        var target = ResolveTargetNode();
+        if (target is null || Cache is null)
+        {
+            _needsCanvasSync = true;
+            return;
+        }
+
+        _activeSourceName = target.UntypedData switch
+        {
+            IImageDomainNodeData imgData => imgData.Title,
+            IStudioNodeData studioData => studioData.Title,
+            _ => target.Id
+        };
+
+        var outputs = Cache.GetNodeOutputs(target.Id);
+        if (outputs is null || outputs.Count == 0)
+        {
+            _needsCanvasSync = true;
+            return;
+        }
+
+        foreach (var val in outputs.Values)
+        {
+            if (val is ImageBufferHandle img && !img.IsDisposed)
+            {
+                _activeImage = img;
+                _histogram = _showHistogram ? img.ComputeLuminanceHistogram(32) : null;
+                _needsCanvasSync = true;
+                return;
+            }
+        }
+
+        foreach (var val in outputs.Values)
+        {
+            if (val is FlowColor color)
+            {
+                _activeColor = color;
+                _needsCanvasSync = true;
+                return;
+            }
+            if (val is BezierCurve curve)
+            {
+                _activeCurve = curve;
+                _needsCanvasSync = true;
+                return;
+            }
+        }
+
+        var firstVal = outputs.Values.FirstOrDefault();
+        _activeScalar = firstVal switch
+        {
+            double d => d.ToString("0.####", CultureInfo.InvariantCulture),
+            null => "null",
+            _ => firstVal.ToString()
+        };
+        _needsCanvasSync = true;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_subscribedController is not null)
+        {
+            _subscribedController.SelectionChanged -= HandleSelectionChanged;
+            _subscribedController.NodeDataChanged -= HandleNodeDataChanged;
+        }
+        if (_subscribedCache is not null)
+        {
+            _subscribedCache.NodeOutputUpdated -= HandleCacheUpdated;
+        }
+        if (_jsModule is not null)
+        {
+            try
+            {
+                await _jsModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+    }
+}

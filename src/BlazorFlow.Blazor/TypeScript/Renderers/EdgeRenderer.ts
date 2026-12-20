@@ -267,8 +267,8 @@ export class EdgeRenderer {
     const highlighted: ResolvedEdge[] = [];
 
     // Pass 1: Batch normal idle edges with uniform stroke state to minimize Canvas state churn
-    ctx.strokeStyle = "#64748b";
-    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = "#525866";
+    ctx.lineWidth = 1.25;
 
     for (const item of edges) {
       // Frustum culling: skip edges completely outside the visible viewport
@@ -295,16 +295,16 @@ export class EdgeRenderer {
 
       if (item.edge.animated) {
         ctx.save();
-        ctx.strokeStyle = "#38bdf8";
-        ctx.lineWidth = 2.4;
-        ctx.setLineDash([7, 7]);
+        ctx.strokeStyle = "#8ba4c0";
+        ctx.lineWidth = 1.35;
+        ctx.setLineDash([5, 6]);
         ctx.lineDashOffset = -dashOffset;
         ctx.stroke(item.path);
         ctx.restore();
       }
 
       if (drawDetails) {
-        this.drawArrowhead(ctx, item.tgtX, item.tgtY, item.tgtAlign, "#94a3b8");
+        this.drawArrowhead(ctx, item.tgtX, item.tgtY, item.tgtAlign, "#6e7685");
         if (item.edge.label) {
           this.drawEdgeLabel(ctx, item.midX, item.midY, item.edge.label, false);
         }
@@ -318,7 +318,7 @@ export class EdgeRenderer {
       if (style.glow) {
         ctx.save();
         ctx.strokeStyle = style.glow;
-        ctx.lineWidth = 7;
+        ctx.lineWidth = 4;
         ctx.stroke(item.path);
         ctx.restore();
       }
@@ -330,8 +330,8 @@ export class EdgeRenderer {
       if (item.executionState === "Running" || item.edge.animated) {
         ctx.save();
         ctx.strokeStyle = style.dashColor;
-        ctx.lineWidth = 2.4;
-        ctx.setLineDash([7, 7]);
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([5, 6]);
         ctx.lineDashOffset = -dashOffset;
         ctx.stroke(item.path);
         ctx.restore();
@@ -352,21 +352,21 @@ export class EdgeRenderer {
 
       ctx.save();
       ctx.strokeStyle = isSelected
-        ? "rgba(56, 189, 248, 0.35)"
-        : "rgba(148, 163, 184, 0.3)";
-      ctx.lineWidth = isSelected ? 8 : 6;
+        ? "rgba(139, 164, 192, 0.24)"
+        : "rgba(161, 170, 184, 0.16)";
+      ctx.lineWidth = isSelected ? 4.5 : 3.5;
       ctx.stroke(item.path);
       ctx.restore();
 
-      ctx.strokeStyle = isSelected ? "#38bdf8" : "#cbd5e1";
-      ctx.lineWidth = isSelected ? 2.8 : 2.2;
+      ctx.strokeStyle = isSelected ? "#8ba4c0" : "#9ca3af";
+      ctx.lineWidth = isSelected ? 1.75 : 1.5;
       ctx.stroke(item.path);
 
       if (item.edge.animated || item.executionState === "Running") {
         ctx.save();
-        ctx.strokeStyle = isSelected ? "#e0f2fe" : "#38bdf8";
-        ctx.lineWidth = 2.4;
-        ctx.setLineDash([7, 7]);
+        ctx.strokeStyle = isSelected ? "#d4e0ec" : "#8ba4c0";
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([5, 6]);
         ctx.lineDashOffset = -dashOffset;
         ctx.stroke(item.path);
         ctx.restore();
@@ -378,7 +378,7 @@ export class EdgeRenderer {
           item.tgtX,
           item.tgtY,
           item.tgtAlign,
-          isSelected ? "#38bdf8" : "#cbd5e1"
+          isSelected ? "#8ba4c0" : "#9ca3af"
         );
       }
 
@@ -409,10 +409,10 @@ export class EdgeRenderer {
 
     const color =
       preview.status === "valid"
-        ? "#10b981"
+        ? "#5ba383"
         : preview.status === "invalid"
-        ? "#f43f5e"
-        : "#38bdf8";
+        ? "#c46b76"
+        : "#8ba4c0";
 
     ctx.save();
     ctx.translate(viewport.x, viewport.y);
@@ -421,23 +421,23 @@ export class EdgeRenderer {
 
     ctx.strokeStyle =
       preview.status === "valid"
-        ? "rgba(16, 185, 129, 0.28)"
+        ? "rgba(91, 163, 131, 0.2)"
         : preview.status === "invalid"
-        ? "rgba(244, 63, 94, 0.25)"
-        : "rgba(56, 189, 248, 0.25)";
-    ctx.lineWidth = 7;
+        ? "rgba(196, 107, 118, 0.2)"
+        : "rgba(139, 164, 192, 0.18)";
+    ctx.lineWidth = 4;
     ctx.stroke(path);
 
     ctx.strokeStyle = color;
-    ctx.lineWidth = 2.4;
-    ctx.setLineDash([6, 5]);
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([5, 4]);
     ctx.lineDashOffset = -dashOffset;
     ctx.stroke(path);
 
     ctx.setLineDash([]);
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.arc(preview.tgtX, preview.tgtY, 4.5, 0, Math.PI * 2);
+    ctx.arc(preview.tgtX, preview.tgtY, 3.2, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
@@ -449,9 +449,9 @@ export class EdgeRenderer {
     if (width < 2 && height < 2) return;
 
     ctx.save();
-    ctx.fillStyle = "rgba(56, 189, 248, 0.14)";
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.85)";
-    ctx.lineWidth = 1.25;
+    ctx.fillStyle = "rgba(139, 164, 192, 0.09)";
+    ctx.strokeStyle = "rgba(139, 164, 192, 0.72)";
+    ctx.lineWidth = 1;
     ctx.setLineDash([4, 3]);
     ctx.fillRect(rect.minX, rect.minY, width, height);
     ctx.strokeRect(rect.minX + 0.5, rect.minY + 0.5, width, height);
@@ -518,15 +518,15 @@ export class EdgeRenderer {
         break;
     }
 
-    const size = 6.5;
+    const size = 5;
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(angle);
     ctx.fillStyle = color;
     ctx.beginPath();
     ctx.moveTo(-1, 0);
-    ctx.lineTo(-size - 1, -size * 0.58);
-    ctx.lineTo(-size - 1, size * 0.58);
+    ctx.lineTo(-size - 1, -size * 0.54);
+    ctx.lineTo(-size - 1, size * 0.54);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
@@ -540,22 +540,22 @@ export class EdgeRenderer {
     isSelected: boolean
   ): void {
     ctx.save();
-    ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+    ctx.font = "500 10.5px system-ui, -apple-system, sans-serif";
     const textWidth = ctx.measureText(label).width;
-    const padX = 7;
+    const padX = 6;
     const pillW = textWidth + padX * 2;
-    const pillH = 20;
+    const pillH = 18;
 
-    ctx.fillStyle = isSelected ? "#0c4a6e" : "rgba(15, 23, 42, 0.9)";
-    ctx.strokeStyle = isSelected ? "#38bdf8" : "rgba(148, 163, 184, 0.35)";
+    ctx.fillStyle = isSelected ? "#26303d" : "rgba(24, 25, 28, 0.92)";
+    ctx.strokeStyle = isSelected ? "#8ba4c0" : "rgba(255, 255, 255, 0.12)";
     ctx.lineWidth = 1;
 
     ctx.beginPath();
-    ctx.roundRect(x - pillW * 0.5, y - pillH * 0.5, pillW, pillH, 6);
+    ctx.roundRect(x - pillW * 0.5, y - pillH * 0.5, pillW, pillH, 4);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = "#f1f5f9";
+    ctx.fillStyle = "#d4d4d8";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(label, x, y + 0.5);
@@ -572,45 +572,45 @@ function getExecutionEdgeStyle(state: NodeExecutionState): {
   switch (state) {
     case "Running":
       return {
-        stroke: "#38bdf8",
-        glow: "rgba(56, 189, 248, 0.34)",
-        dashColor: "#e0f2fe",
-        lineWidth: 2.6,
+        stroke: "#6fa3c7",
+        glow: "rgba(111, 163, 199, 0.22)",
+        dashColor: "#d4e6f2",
+        lineWidth: 1.6,
       };
     case "Completed":
       return {
-        stroke: "#10b981",
-        glow: "rgba(16, 185, 129, 0.22)",
-        dashColor: "#a7f3d0",
-        lineWidth: 2.4,
+        stroke: "#5ba383",
+        glow: "rgba(91, 163, 131, 0.16)",
+        dashColor: "#b8decb",
+        lineWidth: 1.45,
       };
     case "Error":
       return {
-        stroke: "#f43f5e",
-        glow: "rgba(244, 63, 94, 0.28)",
-        dashColor: "#fecdd3",
-        lineWidth: 2.5,
+        stroke: "#c46b76",
+        glow: "rgba(196, 107, 118, 0.2)",
+        dashColor: "#e8bcc2",
+        lineWidth: 1.55,
       };
     case "Stale":
       return {
-        stroke: "#f59e0b",
+        stroke: "#b89352",
         glow: null,
-        dashColor: "#fde68a",
-        lineWidth: 2.2,
+        dashColor: "#e3cfa6",
+        lineWidth: 1.4,
       };
     case "Queued":
       return {
-        stroke: "#818cf8",
-        glow: "rgba(129, 140, 248, 0.2)",
-        dashColor: "#c7d2fe",
-        lineWidth: 2.3,
+        stroke: "#7c86b5",
+        glow: "rgba(124, 134, 181, 0.15)",
+        dashColor: "#c7cce0",
+        lineWidth: 1.4,
       };
     default:
       return {
-        stroke: "#64748b",
+        stroke: "#525866",
         glow: null,
-        dashColor: "#38bdf8",
-        lineWidth: 2.2,
+        dashColor: "#8ba4c0",
+        lineWidth: 1.25,
       };
   }
 }

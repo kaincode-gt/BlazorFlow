@@ -121,12 +121,12 @@ class FlowEngine {
   private visibilityNotifyTimer: number | null = null;
   private lastVisibilityNotifyTime = 0;
   private lodPalette: LodNodePalette = {
-    background: "#1e293b",
-    header: "rgba(148, 163, 184, 0.16)",
-    border: "#334155",
-    selectedBorder: "#38bdf8",
-    selectedGlow: "rgba(56, 189, 248, 0.32)",
-    portFill: "#38bdf8",
+    background: "#18191c",
+    header: "rgba(255, 255, 255, 0.04)",
+    border: "#2b2d33",
+    selectedBorder: "#8ba4c0",
+    selectedGlow: "rgba(139, 164, 192, 0.22)",
+    portFill: "#8ba4c0",
   };
 
   private background: BackgroundOptions;
@@ -866,10 +866,13 @@ class FlowEngine {
     };
 
     const hitNodeIds = new Set(this.spatialIndex.queryRect(worldRect));
+    const preservePrevious = event.shiftKey;
 
-    for (const prevId of Array.from(this.selectedNodeIds)) {
-      if (!hitNodeIds.has(prevId)) {
-        this.setNodeSelectionFlag(prevId, false);
+    if (!preservePrevious) {
+      for (const prevId of Array.from(this.selectedNodeIds)) {
+        if (!hitNodeIds.has(prevId)) {
+          this.setNodeSelectionFlag(prevId, false);
+        }
       }
     }
     for (const id of hitNodeIds) {
@@ -878,9 +881,13 @@ class FlowEngine {
 
     // Select edges whose both endpoints are inside the marquee selection
     for (const edge of this.edges.values()) {
-      const selectEdge =
+      const inMarquee =
         hitNodeIds.has(edge.sourceNodeId) && hitNodeIds.has(edge.targetNodeId);
-      this.setEdgeSelectionFlag(edge.id, selectEdge);
+      if (inMarquee) {
+        this.setEdgeSelectionFlag(edge.id, true);
+      } else if (!preservePrevious && this.selectedEdgeIds.has(edge.id)) {
+        this.setEdgeSelectionFlag(edge.id, false);
+      }
     }
 
     this.notifySelectionChanged();
@@ -1768,12 +1775,12 @@ class FlowEngine {
     const accent = styles.getPropertyValue("--bf-accent").trim();
 
     this.lodPalette = {
-      background: bg || (isLight ? "#ffffff" : "#1e293b"),
-      header: isLight ? "rgba(15, 23, 42, 0.06)" : "rgba(148, 163, 184, 0.14)",
-      border: border || (isLight ? "#cbd5e1" : "#334155"),
-      selectedBorder: accent || (isLight ? "#0284c7" : "#38bdf8"),
-      selectedGlow: isLight ? "rgba(2, 132, 199, 0.28)" : "rgba(56, 189, 248, 0.34)",
-      portFill: accent || (isLight ? "#0284c7" : "#38bdf8"),
+      background: bg || (isLight ? "#ffffff" : "#18191c"),
+      header: isLight ? "rgba(15, 23, 42, 0.035)" : "rgba(255, 255, 255, 0.035)",
+      border: border || (isLight ? "#dcdfe4" : "#2b2d33"),
+      selectedBorder: accent || (isLight ? "#475c78" : "#8ba4c0"),
+      selectedGlow: isLight ? "rgba(71, 92, 120, 0.2)" : "rgba(139, 164, 192, 0.22)",
+      portFill: accent || (isLight ? "#475c78" : "#8ba4c0"),
     };
   }
 

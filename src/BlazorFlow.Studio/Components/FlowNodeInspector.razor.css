@@ -24,12 +24,12 @@
 }
 
 .bfs-type-pill {
-    font-size: 0.66rem;
+    font-size: 0.65rem;
     font-weight: 600;
-    padding: 2px 7px;
-    border-radius: 999px;
-    background: rgba(56, 189, 248, 0.16);
-    color: var(--bf-accent, #38bdf8);
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(139, 164, 192, 0.14);
+    color: var(--bf-accent, #8ba4c0);
 }
 
 .bfs-inspector-content {
@@ -52,10 +52,10 @@
     display: flex;
     flex-direction: column;
     gap: 5px;
-    padding: 9px 10px;
-    border-radius: 8px;
-    background: rgba(148, 163, 184, 0.08);
-    border: 1px solid var(--bf-border, rgba(148, 163, 184, 0.2));
+    padding: 8px 10px;
+    border-radius: 5px;
+    background: rgba(148, 163, 184, 0.05);
+    border: 1px solid var(--bf-border, rgba(255, 255, 255, 0.09));
     font-size: 0.74rem;
 }
 
@@ -124,18 +124,18 @@
 .bfs-control {
     width: 100%;
     box-sizing: border-box;
-    background: var(--bf-bg, #0f172a);
-    color: var(--bf-text, #f1f5f9);
-    border: 1px solid var(--bf-border, rgba(148, 163, 184, 0.28));
-    border-radius: 6px;
-    padding: 6px 8px;
+    background: var(--bf-bg, #111214);
+    color: var(--bf-text, #e4e4e7);
+    border: 1px solid var(--bf-border, rgba(255, 255, 255, 0.09));
+    border-radius: 4px;
+    padding: 5px 8px;
     font-size: 0.78rem;
     font-family: inherit;
 }
 
 .bfs-control:focus {
     outline: none;
-    border-color: var(--bf-accent, #38bdf8);
+    border-color: var(--bf-accent, #8ba4c0);
 }
 
 .bfs-textarea {

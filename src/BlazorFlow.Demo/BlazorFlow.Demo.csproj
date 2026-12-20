@@ -14,6 +14,8 @@
   <ItemGroup>
     <ProjectReference Include="..\BlazorFlow.Blazor\BlazorFlow.Blazor.csproj" />
     <ProjectReference Include="..\BlazorFlow.Core\BlazorFlow.Core.csproj" />
+    <ProjectReference Include="..\BlazorFlow.Execution\BlazorFlow.Execution.csproj" />
+    <ProjectReference Include="..\BlazorFlow.Studio\BlazorFlow.Studio.csproj" />
   </ItemGroup>
 
 </Project>
